@@ -2,28 +2,28 @@
 
 A shared expense app for React Native, Expo Router, and Supabase. Friends use separate accounts, join a group with an invite code, and see the same ledger. The interface and icon are original to Orbit Split.
 
-Without Supabase settings, Expo Go opens a **local preview** with a sample group. You can add manual friends, expenses, groups, and payments. Preview data stays on that phone; invite codes do not sync between phones. Adding Supabase settings switches to the shared cloud mode.
+The app connects to the Orbit Split project by default. Set `EXPO_PUBLIC_LOCAL_PREVIEW=true` to open the **local preview** with a sample group. You can add manual friends, expenses, groups, and payments. Preview data stays on that phone; invite codes do not sync between phones. Remove the preview override to return to the shared account.
 
 ## What works
 
-- Email account creation and sign in
+- Email account creation and sign-in
 - Groups with a fixed currency and shareable invite code
 - Expense entry with one payer and selected participants
 - Equal, exact amount, percentage, and weighted share splits
 - Balances, simplified suggested payments, and recorded settlements
 - Entry correction by the person who created it, with voided records retained for audit
-- Home and Insight dashboards showing your own share of expenses, category totals, and trends
-- Dark violet visual system with an animated balance orbit, neon trend chart, contour artwork, spring press feedback, haptics, and a custom app icon
+- Overview with balances per currency, a filterable activity journal, and spending by category
+- Postcard Midnight balance covers, paper surfaces, reduced-motion-aware transitions and native press feedback
 - Row level security for group data and atomic database functions for writes
 
 Money is stored as integer cents. Remainders are assigned using the largest remainder method, with user ID as the deterministic tie breaker. A group's ledger must sum to zero. Payments are records of money already sent; this app does not transfer funds.
 
-## Set up shared sync
+## Connect a different Supabase project
 
 1. Create a [Supabase project](https://supabase.com/dashboard).
-2. Open its SQL Editor and run [supabase/schema.sql](supabase/schema.sql). This creates tables, access policies, and write functions.
+2. Use the Supabase CLI in the repository root (`supabase link --project-ref YOUR_PROJECT_REF` followed by `supabase db push --remote`), or open the SQL Editor and run [supabase/migrations/20261126000100_shared_ledger.sql](supabase/migrations/20261126000100_shared_ledger.sql). This creates tables, access policies, and write functions.
 3. Copy `.env.example` to `.env`. Fill in your project URL and **publishable** key from the Supabase project Connect panel. Never put a service role or secret key in the app.
-4. In Supabase Authentication settings, enable email signups. If email confirmation is on, each friend must confirm before signing in.
+4. In Supabase Authentication settings, configure an SMTP provider for email signups for friends. If email confirmation is on, each friend must confirm before signing in.
 5. Run:
 
    ```powershell
@@ -31,13 +31,13 @@ Money is stored as integer cents. Remainders are assigned using the largest rema
    npm run start
    ```
 
-6. Open the QR code in Expo Go on a phone, create an account, and make a group. A friend signs up with a different account and enters the group's invite code. Use the sync control to fetch their latest activity.
+6. Open the QR code in Expo Go on a phone, create an account, and make a group. A friend signs up with a different account and enters the group's invite code. Open apps refresh on return and every 15 seconds while active.
 
 The `.env` file is ignored by Git. The local preview and shared cloud mode use separate data; preview entries are not uploaded automatically.
 
 ## Share an installable Android app
 
-Configure the same `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in your Expo EAS build environment, then run:
+The built-in public project configuration is shared by Expo Go, web, and Android builds. For a different backend, override both public environment variables in EAS. Build an APK with:
 
 ```powershell
 npx eas-cli@latest login
@@ -58,6 +58,6 @@ npx expo lint
 
 ## Design and limits
 
-The [research notes](docs/research.md) distinguish Splitwise's published features from Orbit Split's own design. The [design notes](docs/design.md) map the supplied screenshot and Cult UI patterns to native components. Theme colors are in [src/theme.ts](src/theme.ts). This version supports one payer per expense, four common currencies, manual sync, and online use. It has no receipt scanning, recurring bills, exchange rate conversion, notifications, payment integration, or offline write queue. Cross currency totals are intentionally kept separate; Home and Insight display the currency of the first group and say when other currencies are excluded.
+The [research notes](docs/research.md) distinguish Splitwise's published features from Orbit Split's own design. The [design notes](docs/design.md) map the supplied screenshot and Cult UI patterns to native components. Theme colors are in [src/theme.ts](src/theme.ts). This version supports one payer per expense, four common currencies, foreground sync, and online use. It has no receipt scanning, recurring bills, exchange rate conversion, notifications, payment integration, or offline write queue. Cross currency totals are intentionally kept separate; Overview and Spending include a currency selector when needed.
 
-The SQL schema has not been exercised against a live Supabase project in this workspace. Before relying on it with friends, run it in your project and try a two account flow: create group, join, add an uneven expense, refresh both phones, and record a payment.
+The migration was deployed to Orbit Split in Mumbai and exercised on PostgreSQL locally with simulated authenticated accounts. The checks covered group creation and joining, an uneven expense, payments, creator-only corrections, and isolation from an unrelated account. Two separate browser sessions also signed in to the hosted project, created and joined a group, split an expense, recorded a settlement, and observed each other's changes. The temporary group and test users were removed. Friends' signup confirmation emails require a custom SMTP sender in Supabase.

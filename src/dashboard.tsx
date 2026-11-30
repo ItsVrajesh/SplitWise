@@ -1,373 +1,770 @@
-import React, { useEffect, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import * as Haptics from "expo-haptics";
-import Animated, { FadeInDown, useAnimatedProps, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from "react-native-svg";
+import React, { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, {
+  FadeInDown,
+  useReducedMotion,
+} from "react-native-reanimated";
 import {
-  ArrowRight,
-  ChartNoAxesCombined,
+  Activity,
+  ArrowDownLeft,
+  ArrowUpRight,
+  BookOpen,
   Check,
-  CirclePlus,
-  House,
-  MoreHorizontal,
+  ChevronRight,
+  CircleUserRound,
+  LayoutGrid,
   Plus,
   RefreshCw,
-  Settings2,
   UsersRound,
-  Utensils,
-  Plane,
-  BedDouble,
-  ShoppingBag,
-  Receipt,
-  Sparkles,
-  Circle,
 } from "lucide-react-native";
-import type { Snapshot, Expense, Group } from "./data";
+import type { Group, Snapshot } from "./data";
 import { balances, formatMoney } from "./money";
 import { palette as T, categoryColors } from "./theme";
+import { postcardSerif, PostcardScenery } from "./postcard";
 
-const categoryGlyphs = {
-  Food: Utensils,
-  Travel: Plane,
-  Stay: BedDouble,
-  Shopping: ShoppingBag,
-  Bills: Receipt,
-  Fun: Sparkles,
-  Other: Circle,
-} as const;
-type Tab = "home" | "insights" | "groups" | "settings";
 export type DashboardActions = {
   home: () => void;
-  insights: () => void;
   groups: () => void;
+  activity: () => void;
   settings: () => void;
+  insights: () => void;
   add: () => void;
+  create: () => void;
+  join: () => void;
 };
+type Common = { data: Snapshot; userId: string; actions: DashboardActions };
+type GroupView = Common & { openGroup: (id: string) => void };
+const tabs = [
+  { key: "home", label: "Overview", Icon: BookOpen },
+  { key: "groups", label: "Groups", Icon: UsersRound },
+  { key: "activity", label: "Activity", Icon: Activity },
+  { key: "settings", label: "Account", Icon: CircleUserRound },
+] as const;
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-const AnimatedPath = Animated.createAnimatedComponent(Path);
-function BalanceSummary({ amount, currency }: { amount: number; currency: string }) {
-  const reducedMotion = useReducedMotion();
-  const progress = useSharedValue(reducedMotion ? 1 : 0);
-  useEffect(() => {
-    progress.set(reducedMotion ? 1 : 0);
-    if (!reducedMotion) progress.set(withTiming(1, { duration: 650 }));
-  }, [progress, reducedMotion, amount]);
-  const motion = useAnimatedStyle(() => ({ opacity: progress.get(), transform: [{ translateY: (1 - progress.get()) * 9 }] }));
-  return <Animated.View style={[d.balanceSummary, motion]} accessibilityLabel={`Overall balance ${formatMoney(Math.abs(amount), currency)}`}>
-    <Text style={d.balanceEyebrow}>YOUR OVERALL BALANCE</Text>
-    <Text style={d.balanceNumber} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(Math.abs(amount), currency)}</Text>
-    <Text style={d.balanceMeaning}>{amount > 0 ? "You are owed overall" : amount < 0 ? "You owe overall" : "All settled up"}</Text>
-  </Animated.View>;
-}
-function Touch({ children, onPress, style, label }: { children: React.ReactNode; onPress: () => void; style?: any; label: string }) {
-  const scale = useSharedValue(1);
-  const motion = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+function Touch({
+  children,
+  onPress,
+  label,
+  style,
+}: {
+  children: React.ReactNode;
+  onPress: () => void;
+  label?: string;
+  style?: import("react-native").StyleProp<import("react-native").ViewStyle>;
+}) {
   return (
-    <AnimatedPressable
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={() => { Haptics.selectionAsync().catch(() => {}); onPress(); }}
-      onPressIn={() => scale.set(withSpring(0.97, { stiffness: 420, damping: 24 }))}
-      onPressOut={() => scale.set(withSpring(1, { stiffness: 420, damping: 24 }))}
-      style={[style, motion]}
+      onPress={onPress}
+      style={({ pressed }) => [
+        style,
+        pressed && { opacity: 0.72, transform: [{ scale: 0.99 }] },
+      ]}
     >
       {children}
-    </AnimatedPressable>
+    </Pressable>
   );
 }
-function Enter({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
-  if (Platform.OS === "web") return <View>{children}</View>;
-  return <Animated.View entering={FadeInDown.delay(delay).duration(420)}>{children}</Animated.View>;
-}
-export function DashboardNav({ selected, actions }: { selected: Tab; actions: DashboardActions }) {
-  const tabs = [
-    { id: "home" as const, label: "Home", Icon: House, onPress: actions.home },
-    { id: "insights" as const, label: "Insight", Icon: ChartNoAxesCombined, onPress: actions.insights },
-    { id: "groups" as const, label: "Groups", Icon: UsersRound, onPress: actions.groups },
-    { id: "settings" as const, label: "Settings", Icon: Settings2, onPress: actions.settings },
-  ];
+function Page({
+  title,
+  tab,
+  children,
+  actions,
+  trailing,
+}: {
+  title: string;
+  tab: (typeof tabs)[number]["key"];
+  actions: DashboardActions;
+  children: React.ReactNode;
+  trailing?: React.ReactNode;
+}) {
+  const reduced = useReducedMotion();
   return (
-    <View style={d.navWrap}>
-      <View style={d.nav}>
-        {tabs.map((tab, index) => (
-          <React.Fragment key={tab.id}>
-            {index === 2 && <View style={d.navGap} />}
-            <Touch label={`${tab.label} tab`} onPress={tab.onPress} style={d.navItem}>
-              <tab.Icon size={20} strokeWidth={selected === tab.id ? 2.4 : 1.8} color={selected === tab.id ? T.purple : T.muted} />
-              <Text style={[d.navLabel, selected === tab.id && d.navLabelActive]}>{tab.label}</Text>
-            </Touch>
-          </React.Fragment>
-        ))}
+    <View style={s.page}>
+      <ScrollView
+        contentContainerStyle={s.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={s.brand}>
+          <View style={s.mark}>
+            <BookOpen size={15} color="white" />
+          </View>
+          <Text style={s.brandText}>Orbit Split</Text>
+        </View>
+        <View style={s.titleRow}>
+          <Text accessibilityRole="header" style={s.title}>
+            {title}
+          </Text>
+          {trailing}
+        </View>
+        <Animated.View
+          entering={reduced ? undefined : FadeInDown.duration(240)}
+        >
+          {children}
+        </Animated.View>
+      </ScrollView>
+      <View style={s.nav}>
+        <View style={s.navInner}>
+          {tabs.map(({ key, Icon, label }) => (
+            <Pressable
+              key={key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === key }}
+              onPress={actions[key]}
+              style={s.navItem}
+            >
+              <View
+                style={[s.navIcon, tab === key && { backgroundColor: T.pale }]}
+              >
+                <Icon size={20} color={tab === key ? T.purple : T.muted} />
+              </View>
+              <Text
+                style={[
+                  s.navText,
+                  tab === key && { color: T.purple, fontWeight: "700" },
+                ]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
-      <Touch label="Add expense" onPress={actions.add} style={d.fab}>
-        <Plus color="#FFFFFF" size={26} strokeWidth={1.8} />
-      </Touch>
     </View>
   );
 }
-
-function currencyFor(data: Snapshot) { return data.groups[0]?.currency || "INR"; }
-function groupFor(data: Snapshot, expense: Expense) { return data.groups.find((g) => g.id === expense.groupId); }
-function myShare(expense: Expense, userId: string) { return expense.shares.find((s) => s.userId === userId)?.cents || 0; }
-function usableExpenses(data: Snapshot, currency: string) {
-  return data.expenses.filter((e) => groupFor(data, e)?.currency === currency);
-}
-function monthName(date: Date) { return date.toLocaleDateString("en-US", { month: "long", year: "numeric" }); }
-function currentMonth(dateString: string, now = new Date()) {
-  const date = new Date(dateString);
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
-}
-function dailySeries(expenses: Expense[], userId: string, monthOnly: boolean) {
-  const now = new Date();
-  const days = monthOnly ? now.getDate() : 30;
-  const values = Array.from({ length: Math.max(2, days) }, () => 0);
-  for (const expense of expenses) {
-    const date = new Date(expense.createdAt);
-    if (monthOnly) {
-      if (currentMonth(expense.createdAt)) values[date.getDate() - 1] += myShare(expense, userId);
-    } else {
-      const index = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
-      if (index >= 0 && index < 30) values[29 - index] += myShare(expense, userId);
-    }
-  }
-  return values;
-}
-function TrendChart({ values }: { values: number[] }) {
-  const reducedMotion = useReducedMotion();
-  const draw = useSharedValue(700);
-  const signature = values.join(",");
-  useEffect(() => {
-    draw.set(reducedMotion ? 0 : 700);
-    if (!reducedMotion) draw.set(withTiming(0, { duration: 1150 }));
-  }, [draw, reducedMotion, signature]);
-  const animatedLine = useAnimatedProps(() => ({ strokeDashoffset: draw.get() }));
-  const max = Math.max(...values, 1);
-  const points = values.map((v, i) => ({ x: 4 + i * (292 / Math.max(1, values.length - 1)), y: 89 - (v / max) * 69 }));
-  const line = points.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
-  const area = `${line} L296 94 L4 94 Z`;
+function Section({
+  title,
+  link,
+  onPress,
+}: {
+  title: string;
+  link?: string;
+  onPress?: () => void;
+}) {
   return (
-    <View accessibilityLabel="Spending trend chart" style={d.chart}>
-      <Svg width="100%" height="112" viewBox="0 0 300 100" preserveAspectRatio="none">
-        <Defs><SvgGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={T.purple} stopOpacity="0.3" /><Stop offset="1" stopColor={T.purple} stopOpacity="0" /></SvgGradient></Defs>
-        <Path d="M4 94 H296" stroke="#334039" strokeWidth="1" />
-        <Path d="M4 56 H296" stroke="#29342E" strokeWidth="1" />
-        <Path d={area} fill="url(#trendFill)" />
-        <Path d={line} fill="none" stroke={T.purple} strokeWidth="12" opacity="0.08" strokeLinecap="round" strokeLinejoin="round" />
-        <Path d={line} fill="none" stroke={T.purple} strokeWidth="6" opacity="0.2" strokeLinecap="round" strokeLinejoin="round" />
-        <AnimatedPath d={line} fill="none" stroke="#72D8AE" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="700" animatedProps={animatedLine} />
-      </Svg>
-      <View style={d.chartLabels}><Text style={d.chartAxis}>Start</Text><Text style={d.chartAxis}>Mid</Text><Text style={d.chartAxis}>Today</Text></View>
+    <View style={s.section}>
+      <Text style={s.sectionTitle}>{title}</Text>
+      {link && onPress && (
+        <Touch onPress={onPress} style={s.link}>
+          <Text style={s.linkText}>{link}</Text>
+          <ChevronRight size={15} color={T.purple} />
+        </Touch>
+      )}
     </View>
   );
 }
-function SectionHeading({ title, detail, onPress }: { title: string; detail?: string; onPress?: () => void }) {
-  return <View style={d.sectionHead}><Text style={d.sectionTitle}>{title}</Text>{detail && (onPress ? <Touch label={detail} onPress={onPress}><Text style={d.sectionLink}>{detail}</Text></Touch> : <Text style={d.sectionDetail}>{detail}</Text>)}</View>;
-}
-function PeriodSwitch({ period, onChange }: { period: "month" | "all"; onChange: (period: "month" | "all") => void }) {
-  const [width, setWidth] = useState(0);
-  const position = useSharedValue(0);
-  useEffect(() => {
-    position.set(withSpring(period === "month" ? 0 : 1, { stiffness: 360, damping: 30 }));
-  }, [period, position]);
-  const motion = useAnimatedStyle(() => ({ transform: [{ translateX: position.get() * Math.max(0, (width - 8) / 2) }] }));
-  return <View style={d.segment} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-    <Animated.View pointerEvents="none" style={[d.segmentThumb, { width: Math.max(0, (width - 8) / 2) }, motion]} />
-    <Touch label="This month" onPress={() => onChange("month")} style={d.segmentItem}><Text style={[d.segmentText, period === "month" && d.segmentTextActive]}>Month</Text></Touch>
-    <Touch label="All time" onPress={() => onChange("all")} style={d.segmentItem}><Text style={[d.segmentText, period === "all" && d.segmentTextActive]}>All time</Text></Touch>
-  </View>;
-}
-function ActivityRow({ expense, group, userId, onPress }: { expense: Expense; group?: Group; userId: string; onPress: () => void }) {
-  const Icon = categoryGlyphs[expense.category as keyof typeof categoryGlyphs] || Circle;
-  const color = categoryColors[expense.category] || categoryColors.Other;
+function Action({
+  title,
+  onPress,
+  secondary = false,
+}: {
+  title: string;
+  onPress: () => void;
+  secondary?: boolean;
+}) {
   return (
-    <Touch label={`Open ${expense.title}`} onPress={onPress} style={d.activityRow}>
-      <View style={[d.activityIcon, { backgroundColor: `${color}15` }]}><Icon size={20} color={color} /></View>
-      <View style={{ flex: 1 }}><Text style={d.rowTitle} numberOfLines={1}>{expense.title}</Text><Text style={d.rowMeta}>{group?.name || "Group"} · {new Date(expense.createdAt).toLocaleDateString()}</Text></View>
-      <View style={{ alignItems: "flex-end" }}><Text style={d.rowAmount}>{formatMoney(myShare(expense, userId), group?.currency || "INR")}</Text><Text style={d.rowMeta}>your share</Text></View>
+    <Touch onPress={onPress} style={[s.action, secondary && s.secondary]}>
+      {!secondary && <Plus size={18} color="white" />}
+      <Text style={[s.actionText, secondary && { color: T.purple }]}>
+        {title}
+      </Text>
     </Touch>
   );
 }
-
-export function DashboardHome({ data, userId, actions, openGroup, refresh, preview }: { data: Snapshot; userId: string; actions: DashboardActions; openGroup: (id: string) => void; refresh: () => void; preview: boolean }) {
-  const currency = currencyFor(data);
-  const mixedCurrencies = new Set(data.groups.map((group) => group.currency)).size > 1;
-  const expenses = usableExpenses(data, currency);
-  const monthly = expenses.filter((e) => currentMonth(e.createdAt));
-  const spent = monthly.reduce((sum, e) => sum + myShare(e, userId), 0);
-  const rows = data.groups.map((group) => ({ group, net: balances(group.members.map((m) => m.id), data.expenses.filter((e) => e.groupId === group.id), data.settlements.filter((t) => t.groupId === group.id))[userId] || 0 }));
-  const receive = rows.filter((r) => r.group.currency === currency).reduce((sum, r) => sum + Math.max(0, r.net), 0);
-  const pay = rows.filter((r) => r.group.currency === currency).reduce((sum, r) => sum + Math.max(0, -r.net), 0);
-  const recent = [...expenses].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
-  return <View style={d.screen}>
-    <ScrollView contentContainerStyle={d.scroll} showsVerticalScrollIndicator={false}>
-      <LinearGradient colors={[T.heroStart, T.heroMiddle, T.heroEnd]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={d.homeHero}>
-        <View style={d.heroHeader}>
-          <View style={d.avatar}><Text style={d.avatarText}>O</Text></View>
-          <Text style={d.heroBrand}>Orbit Split</Text>
-          <Touch label="Refresh expenses" onPress={refresh} style={d.heroIconButton}><RefreshCw size={18} color="#FFFFFF" /></Touch>
+function Filter({
+  options,
+  value,
+  onChange,
+}: {
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <View style={s.filters}>
+      {options.map((option) => (
+        <Pressable
+          key={option}
+          accessibilityRole="button"
+          accessibilityState={{ selected: value === option }}
+          onPress={() => onChange(option)}
+          style={[s.filter, value === option && s.selected]}
+        >
+          <Text style={[s.filterText, value === option && { color: "white" }]}>
+            {option}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+function useCurrency(data: Snapshot) {
+  const options = [...new Set(data.groups.map((g) => g.currency))].sort();
+  const [choice, setChoice] = useState("");
+  const value = options.includes(choice) ? choice : options[0] || "INR";
+  return {
+    value,
+    picker:
+      options.length > 1 ? (
+        <Filter options={options} value={value} onChange={setChoice} />
+      ) : null,
+  };
+}
+function groupNet(data: Snapshot, group: Group, userId: string) {
+  return (
+    balances(
+      group.members.map((m) => m.id),
+      data.expenses.filter((e) => e.groupId === group.id),
+      data.settlements.filter((t) => t.groupId === group.id),
+    )[userId] || 0
+  );
+}
+function GroupRows({
+  groups,
+  data,
+  userId,
+  openGroup,
+}: Omit<GroupView, "actions"> & { groups: Group[] }) {
+  return (
+    <View style={s.panel}>
+      {groups.length === 0 && (
+        <Text style={s.empty}>Create a group to start sharing expenses.</Text>
+      )}
+      {groups.map((group, i) => {
+        const net = groupNet(data, group, userId);
+        return (
+          <Touch
+            key={group.id}
+            label={group.name}
+            onPress={() => openGroup(group.id)}
+            style={[s.row, i > 0 && s.divider]}
+          >
+            <View style={s.tile}>
+              <Text style={{ fontSize: 21 }}>{group.emoji}</Text>
+            </View>
+            <View style={s.flex}>
+              <Text style={s.rowTitle}>{group.name}</Text>
+              <Text style={s.meta}>
+                {group.members.length}{" "}
+                {group.members.length === 1 ? "member" : "members"} ·{" "}
+                {group.currency}
+              </Text>
+            </View>
+            <View style={s.end}>
+              <Text
+                style={[
+                  s.amount,
+                  { color: net > 0 ? T.green : net < 0 ? T.red : T.muted },
+                ]}
+              >
+                {net ? formatMoney(Math.abs(net), group.currency) : "Settled"}
+              </Text>
+              {net !== 0 && (
+                <Text style={s.meta}>
+                  {net > 0 ? "owed to you" : "you owe"}
+                </Text>
+              )}
+            </View>
+          </Touch>
+        );
+      })}
+    </View>
+  );
+}
+function journal(data: Snapshot) {
+  return [
+    ...data.expenses.map((item) => ({ ...item, kind: "Expense" as const })),
+    ...data.settlements.map((item) => ({ ...item, kind: "Payment" as const })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+function JournalRows({
+  rows,
+  data,
+  userId,
+  openGroup,
+}: Omit<GroupView, "actions"> & { rows: ReturnType<typeof journal> }) {
+  return (
+    <View style={s.panel}>
+      {rows.length === 0 && <Text style={s.empty}>No entries here yet.</Text>}
+      {rows.map((entry, i) => {
+        const group = data.groups.find((g) => g.id === entry.groupId);
+        if (!group) return null;
+        const person = (id: string) =>
+          id === userId
+            ? "You"
+            : group.members.find((m) => m.id === id)?.name || "Member";
+        const date = new Date(entry.createdAt);
+        const title =
+          entry.kind === "Expense" ? entry.title : "Settle up Recorded";
+        const detail =
+          entry.kind === "Expense"
+            ? person(entry.paidBy) + " paid"
+            : person(entry.from) + " → " + person(entry.to);
+        return (
+          <Touch
+            key={entry.kind + entry.id}
+            label={title}
+            onPress={() => openGroup(group.id)}
+            style={[s.row, i > 0 && s.divider]}
+          >
+            <View style={s.dateTile}>
+              <Text style={s.dateMonth}>
+                {date
+                  .toLocaleDateString("en", { month: "short" })
+                  .toUpperCase()}
+              </Text>
+              <Text style={s.dateDay}>{date.getDate()}</Text>
+            </View>
+            <View style={s.flex}>
+              <Text style={s.rowTitle}>{title}</Text>
+              <Text style={s.meta}>
+                {group.name} · {detail}
+              </Text>
+            </View>
+            <Text style={s.amount}>
+              {formatMoney(entry.amountCents, group.currency)}
+            </Text>
+          </Touch>
+        );
+      })}
+    </View>
+  );
+}
+export function DashboardHome(props: GroupView & { preview: boolean }) {
+  const { data, userId, actions, preview } = props;
+  const { value: currency, picker } = useCurrency(data);
+  const groups = data.groups.filter((g) => g.currency === currency);
+  const nets = groups.map((g) => groupNet(data, g, userId));
+  const receive = nets.reduce((n, v) => n + Math.max(0, v), 0);
+  const pay = nets.reduce((n, v) => n + Math.max(0, -v), 0);
+  const net = receive - pay;
+  return (
+    <Page
+      title="Overview"
+      tab="home"
+      actions={actions}
+      trailing={
+        <Text style={s.meta}>
+          {new Date().toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })}
+        </Text>
+      }
+    >
+      {picker}
+      <View style={s.cover}>
+        <View pointerEvents="none" style={s.art}>
+          <PostcardScenery />
         </View>
-        <BalanceSummary amount={receive - pay} currency={currency} />
-        {mixedCurrencies && <Text style={d.balanceMeaning}>{currency} groups only</Text>}
-        <View style={d.heroStats}>
-          <View style={d.heroStat}><Text style={d.heroStatLabel}>TO RECEIVE</Text><Text style={d.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(receive, currency)}</Text></View>
-          <View style={d.heroStatRule} />
-          <View style={d.heroStat}><Text style={d.heroStatLabel}>TO PAY</Text><Text style={d.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(pay, currency)}</Text></View>
-          <View style={d.heroStatRule} />
-          <View style={d.heroStat}><Text style={d.heroStatLabel}>THIS MONTH</Text><Text style={d.heroStatValue}>{formatMoney(spent, currency)}</Text></View>
-        </View>
-      </LinearGradient>
-      <View style={d.sheet}>
-        {preview && <View style={d.previewBanner}><View style={d.previewDot} /><Text style={d.previewText}>Preview mode · saved on this phone</Text></View>}
-        <Enter delay={40}><SectionHeading title="Your groups" detail="View all" onPress={actions.groups} />{rows.slice(0, 4).map(({ group, net }) => <Touch key={group.id} label={`Open ${group.name}`} onPress={() => openGroup(group.id)} style={d.groupRow}><View style={d.groupIcon}><UsersRound size={19} color={T.purple} /></View><View style={{ flex: 1 }}><Text style={d.rowTitle}>{group.name}</Text><Text style={d.rowMeta}>{group.members.length} members</Text></View><View style={{ alignItems: "flex-end" }}><Text style={[d.rowAmount, { color: net >= 0 ? T.green : T.red }]}>{formatMoney(Math.abs(net), group.currency)}</Text><Text style={d.rowMeta}>{net > 0 ? "you are owed" : net < 0 ? "you owe" : "settled"}</Text></View></Touch>)}{rows.length === 0 && <Touch label="Create a group" onPress={actions.groups} style={d.emptyAction}><CirclePlus size={20} color={T.purple} /><Text style={d.emptyActionText}>Create your first group</Text></Touch>}</Enter>
-        <Enter delay={190}><SectionHeading title="Recent expenses" />{recent.map((expense) => <ActivityRow key={expense.id} expense={expense} group={groupFor(data, expense)} userId={userId} onPress={() => openGroup(expense.groupId)} />)}{recent.length === 0 && <Text style={d.emptyText}>Expenses you add with friends will appear here.</Text>}</Enter>
+        <Text style={s.coverLabel}>NET BALANCE · {currency}</Text>
+        <Text adjustsFontSizeToFit numberOfLines={1} style={s.coverAmount}>
+          {formatMoney(Math.abs(net), currency)}
+        </Text>
+        <Text style={s.coverMeaning}>
+          {net > 0
+            ? "In your favour"
+            : net < 0
+              ? "Left to pay"
+              : "Balanced overall"}
+        </Text>
       </View>
-    </ScrollView>
-    <DashboardNav selected="home" actions={actions} />
-  </View>;
+      <View style={s.summary}>
+        {[
+          {
+            title: "You are owed",
+            value: receive,
+            Icon: ArrowDownLeft,
+            color: T.green,
+          },
+          { title: "You owe", value: pay, Icon: ArrowUpRight, color: T.red },
+        ].map(({ title, value, Icon, color }, i) => (
+          <View key={title} style={[s.metric, i === 1 && s.metricRule]}>
+            <View style={s.inline}>
+              <Icon size={17} color={color} />
+              <Text style={s.meta}>{title}</Text>
+            </View>
+            <Text style={s.metricValue}>{formatMoney(value, currency)}</Text>
+          </View>
+        ))}
+      </View>
+      <View style={s.actions}>
+        <Action
+          title={data.groups.length ? "Add expense" : "Create group"}
+          onPress={actions.add}
+        />
+        <Action title="Spending" onPress={actions.insights} secondary />
+      </View>
+      <Section title="Your groups" link="Manage" onPress={actions.groups} />
+      <GroupRows {...props} groups={data.groups.slice(0, 3)} />
+      <Section
+        title="Recent activity"
+        link="View all"
+        onPress={actions.activity}
+      />
+      <JournalRows {...props} rows={journal(data).slice(0, 3)} />
+      {preview && (
+        <Text style={s.foot}>Local preview · saved on this device</Text>
+      )}
+    </Page>
+  );
 }
-
-export function DashboardInsights({ data, userId, actions }: { data: Snapshot; userId: string; actions: DashboardActions }) {
-  const [period, setPeriod] = useState<"month" | "all">("month");
-  const currency = currencyFor(data);
-  const mixedCurrencies = new Set(data.groups.map((group) => group.currency)).size > 1;
-  const base = usableExpenses(data, currency);
-  const expenses = period === "month" ? base.filter((e) => currentMonth(e.createdAt)) : base;
-  const spent = expenses.reduce((sum, e) => sum + myShare(e, userId), 0);
-  const categoryTotals = Object.entries(categoryColors).map(([category, color]) => ({ category, color, cents: expenses.filter((e) => e.category === category).reduce((sum, e) => sum + myShare(e, userId), 0) })).filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
-  return <View style={d.screen}>
-    <ScrollView contentContainerStyle={[d.scroll, { paddingBottom: 108 }]} showsVerticalScrollIndicator={false}>
-      <View style={d.insightHead}><View><Text style={d.micro}>YOUR SPENDING</Text><Text style={d.pageTitle}>Insight</Text></View><View style={d.insightIcon}><ChartNoAxesCombined size={21} color={T.purple} /></View></View>
-      <PeriodSwitch period={period} onChange={setPeriod} />
-      <Enter><View style={d.insightCard}><Text style={d.insightLabel}>{period === "month" ? monthName(new Date()) : "All recorded expenses"}</Text><Text style={d.insightValue}>{formatMoney(spent, currency)}</Text><Text style={d.insightCaption}>Your share across {expenses.length} {expenses.length === 1 ? "expense" : "expenses"}</Text><TrendChart values={dailySeries(expenses, userId, period === "month")} /></View></Enter>
-      <Enter delay={80}><View style={d.breakdownCard}><SectionHeading title="Category breakdown" />{categoryTotals.length ? categoryTotals.map((item) => { const Icon = categoryGlyphs[item.category as keyof typeof categoryGlyphs] || Circle; return <View key={item.category} style={d.breakdownRow}><View style={[d.breakdownIcon, { backgroundColor: `${item.color}15` }]}><Icon size={17} color={item.color} /></View><Text style={d.breakdownName}>{item.category}</Text><View style={d.breakdownTrack}><View style={[d.breakdownFill, { backgroundColor: item.color, width: `${Math.max(4, item.cents / spent * 100)}%` }]} /></View><Text style={d.breakdownAmount}>{formatMoney(item.cents, currency)}</Text></View>; }) : <Text style={d.emptyText}>Add an expense to see your category breakdown.</Text>}</View></Enter>
-      <Enter delay={130}><View style={d.noteCard}><View style={d.noteIcon}><Check size={18} color={T.purple} /></View><Text style={d.noteText}>Insights use your share of each expense{mixedCurrencies ? ` in ${currency} groups` : ""}, so the totals match your actual split.</Text></View></Enter>
-    </ScrollView>
-    <DashboardNav selected="insights" actions={actions} />
-  </View>;
+export function DashboardGroups(props: GroupView & { preview: boolean }) {
+  const { data, actions, preview } = props;
+  return (
+    <Page tab="groups" title="Groups" actions={actions}>
+      <View style={s.actions}>
+        <Action title="Create group" onPress={actions.create} />
+        {!preview && (
+          <Action title="Join with code" secondary onPress={actions.join} />
+        )}
+      </View>
+      <Section title={`Your groups (${data.groups.length})`} />
+      <GroupRows {...props} groups={data.groups} />
+    </Page>
+  );
 }
-
-export function DashboardGroups({ data, userId, actions, openGroup, createGroup, joinGroup, preview }: { data: Snapshot; userId: string; actions: DashboardActions; openGroup: (id: string) => void; createGroup: () => void; joinGroup: () => void; preview: boolean }) {
-  return <View style={d.screen}><ScrollView contentContainerStyle={[d.scroll, { paddingBottom: 112 }]} showsVerticalScrollIndicator={false}>
-    <View style={d.insightHead}><View><Text style={d.micro}>SHARED SPACES</Text><Text style={d.pageTitle}>Groups</Text></View><View style={d.insightIcon}><UsersRound size={21} color={T.purple} /></View></View>
-    <Text style={d.pageLead}>All your shared expenses, together.</Text>
-    <Enter><Touch label="Create group" onPress={createGroup} style={d.primaryAction}><CirclePlus size={20} color="#FFFFFF" /><Text style={d.primaryActionText}>Create a group</Text><ArrowRight size={18} color="#FFFFFF" /></Touch></Enter>
-    {!preview && <Touch label="Join group" onPress={joinGroup} style={d.secondaryAction}><UsersRound size={19} color={T.purple} /><Text style={d.secondaryActionText}>Join with an invite code</Text></Touch>}
-    <SectionHeading title="Your groups" detail={`${data.groups.length} total`} />
-    {data.groups.map((group, index) => { const net = balances(group.members.map((m) => m.id), data.expenses.filter((e) => e.groupId === group.id), data.settlements.filter((t) => t.groupId === group.id))[userId] || 0; return <Enter delay={Math.min(index, 4) * 40} key={group.id}><Touch label={`Open ${group.name}`} onPress={() => openGroup(group.id)} style={d.groupLarge}><View style={d.groupLargeIcon}><UsersRound size={23} color={T.purple} /></View><View style={{ flex: 1 }}><Text style={d.groupLargeTitle}>{group.name}</Text><Text style={d.rowMeta}>{group.members.length} members · {group.currency}</Text><Text style={[d.groupLargeBalance, { color: net >= 0 ? T.green : T.red }]}>{net === 0 ? "All settled" : `${formatMoney(Math.abs(net), group.currency)} ${net > 0 ? "to receive" : "to pay"}`}</Text></View><ArrowRight size={17} color={T.muted} /></Touch></Enter>; })}
-    {data.groups.length === 0 && <Text style={d.emptyText}>Create a group to start splitting expenses.</Text>}
-  </ScrollView><DashboardNav selected="groups" actions={actions} /></View>;
+export function DashboardActivity(props: GroupView) {
+  const [filter, setFilter] = useState("All");
+  const rows = journal(props.data).filter(
+    (e) =>
+      filter === "All" ||
+      (filter === "Payments" ? e.kind === "Payment" : e.kind === "Expense"),
+  );
+  return (
+    <Page tab="activity" title="Activity" actions={props.actions}>
+      <Filter
+        options={["All", "Expenses", "Payments"]}
+        value={filter}
+        onChange={setFilter}
+      />
+      <JournalRows {...props} rows={rows} />
+    </Page>
+  );
 }
-
-export function DashboardSettings({ actions, refresh, signOut, preview }: { actions: DashboardActions; refresh: () => void; signOut: () => void; preview: boolean }) {
-  return <View style={d.screen}><ScrollView contentContainerStyle={[d.scroll, { paddingBottom: 112 }]}><View style={d.insightHead}><View><Text style={d.micro}>ORBIT SPLIT</Text><Text style={d.pageTitle}>Settings</Text></View><View style={d.insightIcon}><Settings2 size={21} color={T.purple} /></View></View>
-    <View style={d.settingsCard}><Text style={d.settingsTitle}>{preview ? "Local preview" : "Shared account"}</Text><Text style={d.settingsBody}>{preview ? "Your preview data stays on this phone. Connect Supabase to share a live group with friends." : "Your groups sync through your shared account. Refresh to see the latest changes."}</Text></View>
-    <SectionHeading title="Actions" />
-    <Touch label="Sync latest activity" onPress={refresh} style={d.settingsRow}><RefreshCw size={19} color={T.purple} /><Text style={d.settingsRowText}>Sync latest activity</Text><ArrowRight size={17} color={T.muted} /></Touch>
-    <Touch label="Create a group" onPress={actions.groups} style={d.settingsRow}><UsersRound size={19} color={T.purple} /><Text style={d.settingsRowText}>Manage groups</Text><ArrowRight size={17} color={T.muted} /></Touch>
-    <Touch label={preview ? "About preview mode" : "Sign out"} onPress={signOut} style={d.settingsRow}><MoreHorizontal size={19} color={T.purple} /><Text style={d.settingsRowText}>{preview ? "About preview mode" : "Sign out"}</Text><ArrowRight size={17} color={T.muted} /></Touch>
-    <Text style={d.settingsFoot}>Orbit Split · Every cent accounted for.</Text>
-  </ScrollView><DashboardNav selected="settings" actions={actions} /></View>;
+export function DashboardInsights({ data, userId, actions }: Common) {
+  const { value: currency, picker } = useCurrency(data);
+  const [period, setPeriod] = useState("This month");
+  const now = new Date();
+  const amounts = new Map<string, number>();
+  for (const e of data.expenses) {
+    if (data.groups.find((g) => g.id === e.groupId)?.currency !== currency)
+      continue;
+    const date = new Date(e.createdAt);
+    if (
+      period === "This month" &&
+      (date.getFullYear() !== now.getFullYear() ||
+        date.getMonth() !== now.getMonth())
+    )
+      continue;
+    const share = e.shares.find((p) => p.userId === userId)?.cents || 0;
+    if (share) amounts.set(e.category, (amounts.get(e.category) || 0) + share);
+  }
+  const categories = [...amounts].sort((a, b) => b[1] - a[1]);
+  const total = categories.reduce((sum, c) => sum + c[1], 0);
+  return (
+    <Page title="Spending" tab="home" actions={actions}>
+      {picker}
+      <Filter
+        options={["This month", "All time"]}
+        value={period}
+        onChange={setPeriod}
+      />
+      <View style={s.cover}>
+        <Text style={s.coverLabel}>YOUR SHARE · {currency}</Text>
+        <Text style={s.coverAmount}>{formatMoney(total, currency)}</Text>
+        <Text style={s.coverMeaning}>
+          {period === "This month"
+            ? now.toLocaleDateString("en", { month: "long", year: "numeric" })
+            : "Across all recorded expenses"}
+        </Text>
+      </View>
+      <Section title="By category" />
+      <View style={s.panel}>
+        {categories.map(([name, value]) => (
+          <View key={name} style={s.category}>
+            <View style={s.titleRow}>
+              <Text style={s.rowTitle}>{name}</Text>
+              <Text style={s.amount}>{formatMoney(value, currency)}</Text>
+            </View>
+            <View style={s.track}>
+              <View
+                style={{
+                  height: 5,
+                  width: `${(value / total) * 100}%`,
+                  backgroundColor: categoryColors[name] || T.purple,
+                }}
+              />
+            </View>
+          </View>
+        ))}
+        {!categories.length && (
+          <Text style={s.empty}>Your share of expenses will appear here.</Text>
+        )}
+      </View>
+    </Page>
+  );
 }
-
-const d = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: T.canvas },
-  scroll: { width: "100%", maxWidth: 560, alignSelf: "center", paddingBottom: 100 },
-  homeHero: { minHeight: 225, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 49, overflow: "hidden" },
-  balanceSummary: { paddingTop: 24 },
-  balanceEyebrow: { color: "#B3CDBE", fontSize: 11, letterSpacing: 1.2, fontWeight: "600" },
-  balanceNumber: { color: T.ink, fontSize: 40, fontWeight: "700", fontVariant: ["tabular-nums"], letterSpacing: -1.2 },
-  balanceMeaning: { color: "#CFDFD4", fontSize: 14 },
-  heroHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: T.surface, alignItems: "center", justifyContent: "center" },
-  avatarText: { color: T.purple, fontSize: 20, fontWeight: "800" },
-  heroBrand: { color: "#FFFFFF", fontSize: 14, fontWeight: "700", letterSpacing: 0.1 },
-  heroIconButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#FFFFFF2B", alignItems: "center", justifyContent: "center" },
-  monthPill: { alignSelf: "center", marginTop: 10, borderRadius: 15, paddingHorizontal: 13, paddingVertical: 7, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFFFFF29" },
-  monthPillText: { color: "#FFFFFF", fontSize: 11, fontWeight: "600" },
-  heroCaption: { textAlign: "center", color: "#BDA6DE", fontSize: 11, marginTop: 0 },
-  heroValue: { color: "#FFFFFF", textAlign: "center", fontSize: 29, fontWeight: "700", letterSpacing: -1.1, marginTop: 3 },
-  heroSub: { color: "#BDA6DE", textAlign: "center", fontSize: 10, marginTop: 3 },
-  heroStats: { backgroundColor: "#B2DBC00D", borderRadius: 17, borderWidth: 1, borderColor: "#73948255", marginTop: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" },
-  heroStat: { flex: 1, paddingHorizontal: 10 },
-  heroStatRule: { width: 1, height: 34, backgroundColor: "#FFFFFF27" },
-  heroStatLabel: { color: "#C7DCD1", fontSize: 8, letterSpacing: 0.6, fontWeight: "700" },
-  heroStatValue: { color: "#FFFFFF", fontSize: 15, fontWeight: "700", marginTop: 5 },
-  sheet: { backgroundColor: T.canvas, borderTopLeftRadius: 25, borderTopRightRadius: 25, marginTop: -26, paddingHorizontal: 20, paddingTop: 21, paddingBottom: 26, minHeight: 300 },
-  previewBanner: { backgroundColor: T.pale, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 18 },
-  previewDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: T.purple },
-  previewText: { fontSize: 11, color: "#B6DFCB", fontWeight: "600" },
-  trendCard: { backgroundColor: T.surface, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: T.line, marginBottom: 20 },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 13, marginTop: 4 },
-  sectionTitle: { color: T.ink, fontSize: 16, fontWeight: "700", letterSpacing: -0.35 },
-  sectionDetail: { color: T.muted, fontSize: 11 },
-  sectionLink: { color: T.purple, fontSize: 11, fontWeight: "700" },
-  chart: { marginTop: 3 },
-  chartLabels: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 4, marginTop: -1 },
-  chartAxis: { color: T.muted, fontSize: 9 },
-  categoryGrid: { flexDirection: "row", gap: 10, marginBottom: 24 },
-  categoryCard: { flex: 1, borderWidth: 1, borderColor: T.line, backgroundColor: T.surface, borderRadius: 16, padding: 13, minHeight: 126 },
-  categoryTop: { flexDirection: "row", alignItems: "center", gap: 7 },
-  categoryMiniIcon: { width: 27, height: 27, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  categoryName: { color: T.ink, fontSize: 12, fontWeight: "600" },
-  categoryAmount: { color: T.ink, fontSize: 19, fontWeight: "700", letterSpacing: -0.5, marginTop: 14 },
-  barTrack: { height: 4, backgroundColor: "#334039", borderRadius: 2, marginTop: 9, overflow: "hidden" },
-  barFill: { height: 4, borderRadius: 2 },
-  categoryFoot: { color: T.muted, fontSize: 10, marginTop: 8 },
-  groupRow: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: T.line, backgroundColor: T.surface, borderRadius: 15, padding: 11, marginBottom: 8 },
-  groupIcon: { width: 39, height: 39, borderRadius: 12, backgroundColor: T.pale, alignItems: "center", justifyContent: "center" },
-  rowTitle: { color: T.ink, fontSize: 13, fontWeight: "700" },
-  rowMeta: { color: T.muted, fontSize: 12, marginTop: 4 },
-  rowAmount: { color: T.ink, fontSize: 12, fontWeight: "700" },
-  activityRow: { flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 1, borderBottomColor: T.line, paddingVertical: 11 },
-  activityIcon: { width: 39, height: 39, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  emptyAction: { flexDirection: "row", gap: 8, padding: 18, borderRadius: 15, borderWidth: 1, borderColor: T.line, alignItems: "center" },
-  emptyActionText: { color: T.purple, fontWeight: "700", fontSize: 13 },
-  emptyText: { color: T.muted, fontSize: 13, lineHeight: 20, paddingVertical: 15 },
-  navWrap: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 10, backgroundColor: T.surface, borderTopWidth: 1, borderTopColor: T.line, elevation: 10, shadowColor: T.purple, shadowOffset: { width: 0, height: -5 }, shadowOpacity: 0.12, shadowRadius: 18 },
-  nav: { height: 60, width: "100%", maxWidth: 560, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around" },
-  navItem: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3, height: 55 },
-  navGap: { width: 58 },
-  navLabel: { color: T.muted, fontSize: 10, fontWeight: "500" },
-  navLabelActive: { color: T.purple, fontWeight: "700" },
-  fab: { position: "absolute", top: -19, alignSelf: "center", width: 52, height: 52, borderRadius: 26, backgroundColor: T.purpleDeep, alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: T.canvas, elevation: 8, shadowColor: T.purple, shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 5 } },
-  insightHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginHorizontal: 20, marginTop: 20, marginBottom: 13 },
-  micro: { color: T.muted, fontSize: 9, fontWeight: "700", letterSpacing: 1.6 },
-  pageTitle: { color: T.ink, fontSize: 29, fontWeight: "700", letterSpacing: -0.9, marginTop: 3 },
-  insightIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: T.pale, alignItems: "center", justifyContent: "center" },
-  segment: { flexDirection: "row", backgroundColor: T.surfaceMuted, marginHorizontal: 20, borderRadius: 16, padding: 4, marginBottom: 15 },
-  segmentItem: { flex: 1, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  segmentThumb: { position: "absolute", top: 4, left: 4, height: 34, borderRadius: 12, backgroundColor: T.surface, elevation: 1, shadowColor: "#232333", shadowOpacity: 0.07, shadowRadius: 4 },
-  segmentText: { color: T.muted, fontSize: 12, fontWeight: "600" },
-  segmentTextActive: { color: T.ink },
-  insightCard: { backgroundColor: T.surface, borderRadius: 20, marginHorizontal: 20, padding: 19, marginBottom: 12 },
-  insightLabel: { color: T.muted, fontSize: 12 },
-  insightValue: { color: T.ink, fontSize: 31, fontWeight: "700", letterSpacing: -1, marginTop: 4 },
-  insightCaption: { color: T.muted, fontSize: 11, marginTop: 2, marginBottom: 13 },
-  breakdownCard: { backgroundColor: T.surface, borderRadius: 20, marginHorizontal: 20, padding: 18, marginBottom: 12 },
-  breakdownRow: { flexDirection: "row", alignItems: "center", marginTop: 13, gap: 8 },
-  breakdownIcon: { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  breakdownName: { width: 58, color: T.ink, fontSize: 11 },
-  breakdownTrack: { flex: 1, height: 5, borderRadius: 3, backgroundColor: "#334039", overflow: "hidden" },
-  breakdownFill: { height: 5, borderRadius: 3 },
-  breakdownAmount: { width: 74, textAlign: "right", color: T.ink, fontSize: 11, fontWeight: "700" },
-  noteCard: { flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: T.pale, borderRadius: 16, marginHorizontal: 20, padding: 15 },
-  noteIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: T.surface, alignItems: "center", justifyContent: "center" },
-  noteText: { flex: 1, color: "#B6DFCB", fontSize: 11, lineHeight: 17 },
-  pageLead: { color: T.muted, fontSize: 13, marginHorizontal: 20, marginBottom: 20 },
-  primaryAction: { marginHorizontal: 20, backgroundColor: T.purpleDeep, borderRadius: 15, height: 54, flexDirection: "row", gap: 10, alignItems: "center", paddingHorizontal: 16, marginBottom: 10 },
-  primaryActionText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700", flex: 1 },
-  secondaryAction: { marginHorizontal: 20, backgroundColor: T.surface, borderRadius: 15, height: 52, flexDirection: "row", gap: 10, alignItems: "center", paddingHorizontal: 16, marginBottom: 15 },
-  secondaryActionText: { color: T.purple, fontSize: 13, fontWeight: "700" },
-  groupLarge: { marginHorizontal: 20, marginBottom: 10, backgroundColor: T.surface, borderRadius: 18, padding: 16, flexDirection: "row", alignItems: "center", gap: 12 },
-  groupLargeIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: T.pale, alignItems: "center", justifyContent: "center" },
-  groupLargeTitle: { color: T.ink, fontSize: 15, fontWeight: "700" },
-  groupLargeBalance: { fontSize: 12, fontWeight: "700", marginTop: 10 },
-  settingsCard: { backgroundColor: T.surface, borderRadius: 20, padding: 20, margin: 20 },
-  settingsTitle: { color: T.ink, fontSize: 17, fontWeight: "700" },
-  settingsBody: { color: T.muted, fontSize: 13, lineHeight: 20, marginTop: 8 },
-  settingsRow: { marginHorizontal: 20, marginBottom: 9, backgroundColor: T.surface, borderRadius: 14, padding: 16, flexDirection: "row", alignItems: "center", gap: 12 },
-  settingsRowText: { color: T.ink, fontSize: 13, fontWeight: "600", flex: 1 },
-  settingsFoot: { color: T.muted, fontSize: 11, textAlign: "center", marginTop: 30 },
+export function DashboardSettings({
+  actions,
+  refresh,
+  signOut,
+  preview,
+  email,
+}: {
+  actions: DashboardActions;
+  refresh: () => void;
+  signOut: () => void;
+  preview: boolean;
+  email?: string;
+}) {
+  return (
+    <Page title="Account" tab="settings" actions={actions}>
+      <View style={s.panel}>
+        <View style={s.row}>
+          <CircleUserRound color={T.purple} size={30} />
+          <View style={s.flex}>
+            <Text style={s.rowTitle}>
+              {preview ? "On this device" : email || "Signed in"}
+            </Text>
+            <Text style={s.meta}>
+              {preview
+                ? "Expenses are stored locally."
+                : "Group changes sync while the app is open."}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <Section title="Account actions" />
+      <View style={s.panel}>
+        {[
+          {
+            label: preview ? "Reload expenses" : "Sync expenses",
+            fn: refresh,
+            Icon: RefreshCw,
+          },
+          { label: "Manage groups", fn: actions.groups, Icon: LayoutGrid },
+          ...(!preview
+            ? [{ label: "Sign out", fn: signOut, Icon: Check }]
+            : []),
+        ].map(({ label, fn, Icon }, i) => (
+          <Touch key={label} onPress={fn} style={[s.row, i > 0 && s.divider]}>
+            <Icon size={19} color={T.purple} />
+            <Text style={[s.rowTitle, s.flex]}>{label}</Text>
+            <ChevronRight size={17} color={T.muted} />
+          </Touch>
+        ))}
+      </View>
+    </Page>
+  );
+}
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: T.canvas },
+  scroll: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 34,
+  },
+  brand: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  mark: {
+    width: 25,
+    height: 25,
+    borderRadius: 7,
+    backgroundColor: T.heroStart,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  brandText: {
+    color: T.ink,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    fontSize: 14,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  title: {
+    fontSize: 38,
+    fontFamily: postcardSerif,
+    letterSpacing: -1.5,
+    color: T.ink,
+    marginBottom: 15,
+  },
+  nav: { backgroundColor: T.surface, borderTopWidth: 1, borderColor: T.line },
+  navInner: {
+    flexDirection: "row",
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+  },
+  navItem: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 6,
+    gap: 2,
+    minHeight: 54,
+  },
+  navIcon: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 48,
+    height: 26,
+    borderRadius: 10,
+  },
+  navText: { fontSize: 11, color: T.muted },
+  section: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 24,
+    marginBottom: 10,
+  },
+  sectionTitle: {
+    color: T.ink,
+    fontFamily: postcardSerif,
+    fontSize: 23,
+    letterSpacing: -0.65,
+  },
+  link: { flexDirection: "row", alignItems: "center", minHeight: 40, gap: 2 },
+  linkText: { color: T.purple, fontSize: 13, fontWeight: "600" },
+  cover: {
+    backgroundColor: T.heroStart,
+    paddingVertical: 20,
+    paddingHorizontal: 20,
+    borderRadius: 18,
+    overflow: "hidden",
+  },
+  art: {
+    position: "absolute",
+    width: "38%",
+    height: "100%",
+    right: 0,
+    top: 0,
+    opacity: 0.9,
+  },
+  coverLabel: {
+    fontSize: 10,
+    color: "#E4D9F2",
+    fontWeight: "700",
+    letterSpacing: 1.5,
+  },
+  coverAmount: {
+    fontFamily: postcardSerif,
+    color: "white",
+    fontSize: 43,
+    letterSpacing: -1.4,
+    marginVertical: 5,
+    maxWidth: "85%",
+    fontVariant: ["tabular-nums"],
+  },
+  coverMeaning: { color: "#E4D9F2", fontSize: 13 },
+  summary: {
+    backgroundColor: T.surface,
+    borderWidth: 1,
+    borderColor: T.line,
+    borderRadius: 14,
+    flexDirection: "row",
+    marginTop: 8,
+    paddingVertical: 12,
+  },
+  metric: { flex: 1, paddingHorizontal: 14 },
+  metricRule: { borderLeftWidth: 1, borderColor: T.line },
+  inline: { flexDirection: "row", gap: 5, alignItems: "center" },
+  metricValue: {
+    color: T.ink,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+    fontSize: 20,
+    marginTop: 4,
+  },
+  actions: { flexDirection: "row", gap: 9, marginTop: 12 },
+  action: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    backgroundColor: T.purpleDeep,
+  },
+  secondary: { backgroundColor: T.pale },
+  actionText: { color: "white", fontWeight: "700", fontSize: 14 },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 14 },
+  filter: {
+    borderRadius: 12,
+    paddingHorizontal: 15,
+    minHeight: 40,
+    justifyContent: "center",
+    backgroundColor: T.surfaceMuted,
+  },
+  selected: { backgroundColor: T.purpleDeep },
+  filterText: { fontSize: 13, fontWeight: "600", color: T.muted },
+  panel: {
+    borderWidth: 1,
+    borderColor: T.line,
+    borderRadius: 16,
+    backgroundColor: T.surface,
+    overflow: "hidden",
+  },
+  row: {
+    minHeight: 74,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  divider: { borderTopWidth: 1, borderColor: T.line },
+  tile: {
+    height: 44,
+    width: 44,
+    borderRadius: 13,
+    backgroundColor: T.pale,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  flex: { flex: 1, minWidth: 0 },
+  end: { alignItems: "flex-end", maxWidth: "42%" },
+  rowTitle: { fontSize: 15, fontWeight: "600", color: T.ink },
+  meta: { fontSize: 12, lineHeight: 17, color: T.muted },
+  amount: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: T.ink,
+    fontVariant: ["tabular-nums"],
+    flexShrink: 1,
+  },
+  dateTile: { width: 40, alignItems: "center", justifyContent: "center" },
+  dateMonth: {
+    fontSize: 9,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    color: T.muted,
+  },
+  dateDay: { fontSize: 22, fontFamily: postcardSerif, color: T.ink },
+  empty: { color: T.muted, padding: 18, lineHeight: 21 },
+  foot: { color: T.muted, fontSize: 12, marginTop: 18 },
+  category: { padding: 15 },
+  track: {
+    height: 5,
+    borderRadius: 3,
+    overflow: "hidden",
+    backgroundColor: T.surfaceMuted,
+    marginTop: 9,
+  },
 });

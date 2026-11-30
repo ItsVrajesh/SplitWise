@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import { palette } from "../theme";
 import { AppProvider } from "../../App";
 
 export default function RootLayout() {
@@ -8,7 +9,7 @@ export default function RootLayout() {
         screenOptions={{
           headerShown: false,
           animation: "fade_from_bottom",
-          contentStyle: { backgroundColor: "#101715" },
+          contentStyle: { backgroundColor: palette.canvas },
         }}
       />
     </AppProvider>

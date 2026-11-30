@@ -1,4 +1,5 @@
 import "react-native-url-polyfill/auto";
+import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { createClient } from "@supabase/supabase-js";
@@ -18,9 +19,10 @@ import {
 } from "./local";
 export { LOCAL_USER_ID } from "./local";
 
-const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-export const configured = Boolean(url && key);
+const project = Constants.expoConfig?.extra?.supabase;
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL || project?.url;
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || project?.publishableKey;
+export const configured = process.env.EXPO_PUBLIC_LOCAL_PREVIEW !== "true" && Boolean(url && key);
 export const supabase = configured
   ? createClient(url!, key!, {
       auth: {
@@ -77,140 +79,9 @@ function check<T>(result: {
   return result.data as T;
 }
 
-async function fetchAll(
-  makePage: (from: number, to: number) => PromiseLike<any>,
-): Promise<any[]> {
-  const rows: any[] = [];
-  const size = 500;
-  for (let offset = 0; ; offset += size) {
-    const page = check(await makePage(offset, offset + size - 1)) as any[];
-    rows.push(...page);
-    if (page.length < size) return rows;
-  }
-}
-
-async function fetchInBatches(
-  values: string[],
-  makePage: (batch: string[], from: number, to: number) => PromiseLike<any>,
-): Promise<any[]> {
-  const chunks: Promise<any[]>[] = [];
-  for (let i = 0; i < values.length; i += 100) {
-    const batch = values.slice(i, i + 100);
-    chunks.push(fetchAll((from, to) => makePage(batch, from, to)));
-  }
-  return (await Promise.all(chunks)).flat();
-}
-
 export async function loadSnapshot(): Promise<Snapshot> {
   if (!supabase) return localSnapshot();
-  const membership = (await fetchAll((from, to) =>
-    supabase
-      .from("group_members")
-      .select("group_id,user_id")
-      .order("group_id")
-      .order("user_id")
-      .range(from, to),
-  )) as { group_id: string; user_id: string }[];
-  const ids = [...new Set(membership.map((m) => m.group_id))];
-  if (ids.length === 0) return { groups: [], expenses: [], settlements: [] };
-  const [rawGroups, rawExpenses, rawSettlements] = await Promise.all([
-    fetchInBatches(ids, (batch, from, to) =>
-      supabase!
-        .from("groups")
-        .select("id,name,emoji,currency,invite_code")
-        .in("id", batch)
-        .order("id")
-        .range(from, to),
-    ),
-    fetchInBatches(ids, (batch, from, to) =>
-      supabase!
-        .from("expenses")
-        .select(
-          "id,group_id,title,category,amount_cents,paid_by,split_mode,created_at,created_by",
-        )
-        .in("group_id", batch)
-        .is("voided_at", null)
-        .order("created_at", { ascending: false })
-        .order("id")
-        .range(from, to),
-    ),
-    fetchInBatches(ids, (batch, from, to) =>
-      supabase!
-        .from("settlements")
-        .select(
-          "id,group_id,from_user,to_user,amount_cents,created_at,created_by",
-        )
-        .in("group_id", batch)
-        .is("voided_at", null)
-        .order("created_at", { ascending: false })
-        .order("id")
-        .range(from, to),
-    ),
-  ]);
-  const rawMembers = membership;
-  const peopleIds = [...new Set(rawMembers.map((m) => m.user_id))];
-  const profiles = await fetchInBatches(peopleIds, (batch, from, to) =>
-    supabase!
-      .from("profiles")
-      .select("id,display_name")
-      .in("id", batch)
-      .order("id")
-      .range(from, to),
-  );
-  const names = Object.fromEntries(profiles.map((p) => [p.id, p.display_name]));
-  const expenseIds = rawExpenses.map((e) => e.id);
-  const shares = await fetchInBatches(expenseIds, (batch, from, to) =>
-    supabase!
-      .from("expense_shares")
-      .select("expense_id,user_id,amount_cents")
-      .in("expense_id", batch)
-      .order("expense_id")
-      .order("user_id")
-      .range(from, to),
-  );
-  const membersByGroup = new Map<string, Person[]>();
-  for (const member of rawMembers) {
-    const list = membersByGroup.get(member.group_id) || [];
-    list.push({ id: member.user_id, name: names[member.user_id] || "Friend" });
-    membersByGroup.set(member.group_id, list);
-  }
-  const sharesByExpense = new Map<string, Share[]>();
-  for (const share of shares) {
-    const list = sharesByExpense.get(share.expense_id) || [];
-    list.push({ userId: share.user_id, cents: Number(share.amount_cents) });
-    sharesByExpense.set(share.expense_id, list);
-  }
-  return {
-    groups: rawGroups.map((g) => ({
-      id: g.id,
-      name: g.name,
-      emoji: g.emoji,
-      currency: g.currency,
-      inviteCode: g.invite_code,
-      members: membersByGroup.get(g.id) || [],
-    })),
-    expenses: rawExpenses.map((e) => ({
-      id: e.id,
-      groupId: e.group_id,
-      title: e.title,
-      category: e.category,
-      amountCents: Number(e.amount_cents),
-      paidBy: e.paid_by,
-      splitMode: e.split_mode,
-      createdAt: e.created_at,
-      createdBy: e.created_by,
-      shares: sharesByExpense.get(e.id) || [],
-    })),
-    settlements: rawSettlements.map((s) => ({
-      id: s.id,
-      groupId: s.group_id,
-      from: s.from_user,
-      to: s.to_user,
-      amountCents: Number(s.amount_cents),
-      createdAt: s.created_at,
-      createdBy: s.created_by,
-    })),
-  };
+  return check(await supabase.rpc("ledger_snapshot")) as Snapshot;
 }
 
 export async function createGroup(

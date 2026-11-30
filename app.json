@@ -6,21 +6,22 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#101715",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F7F6FA",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.vrajesh.orbitsplit"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#101715",
+        "backgroundColor": "#17182C",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.vrajesh.orbitsplit"
+      "package": "com.vrajesh.orbitsplit",
+      "versionCode": 4
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -41,6 +42,10 @@
       },
       "eas": {
         "projectId": "6b6094f8-dba9-4c47-bdc8-d7096a504420"
+      },
+      "supabase": {
+        "url": "https://ryouczblwgbyfeknslqh.supabase.co",
+        "publishableKey": "sb_publishable_xArjYbnEyt6uPRyutghU9g_gkH7H_53"
       }
     }
   }

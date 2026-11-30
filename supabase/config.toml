@@ -1,0 +1,4 @@
+project_id = "orbit-split"
+
+[db.migrations]
+enabled = true

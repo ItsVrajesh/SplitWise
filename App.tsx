@@ -1,6 +1,7 @@
 import React, {
   createContext,
   useContext,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -8,7 +9,7 @@ import React, {
 import { router, useLocalSearchParams } from "expo-router";
 import {
   ActivityIndicator,
-  Alert,
+  AppState as DeviceState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -23,6 +24,7 @@ import Animated, {
   FadeInDown,
   useAnimatedStyle,
   useSharedValue,
+  useReducedMotion,
   withSpring,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -60,13 +62,21 @@ import {
   UsersRound,
   Utensils,
 } from "lucide-react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { Alert, NoticeHost } from "./src/notice";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
 import type { Session } from "@supabase/supabase-js";
-import { DashboardHome, DashboardInsights, DashboardGroups, DashboardSettings, type DashboardActions } from "./src/dashboard";
+import {
+  DashboardHome,
+  DashboardActivity,
+  DashboardInsights,
+  DashboardGroups,
+  DashboardSettings,
+  type DashboardActions,
+} from "./src/dashboard";
 
 import { palette } from "./src/theme";
+import { postcardSerif } from "./src/postcard";
 import {
   addLocalMember,
   addExpense,
@@ -87,6 +97,7 @@ import {
   formatMoney,
   parseMoney,
   simplifyDebts,
+  settlementPlan,
   SplitMode,
 } from "./src/money";
 
@@ -145,7 +156,15 @@ const iconComponents = {
   checkmark: Check,
 } as const;
 type IconName = keyof typeof iconComponents;
-function Icon({ name, size, color }: { name: IconName; size: number; color: string }) {
+function Icon({
+  name,
+  size,
+  color,
+}: {
+  name: IconName;
+  size: number;
+  color: string;
+}) {
   const Glyph = iconComponents[name];
   return <Glyph size={size} color={color} strokeWidth={2} />;
 }
@@ -158,19 +177,18 @@ const icons: Record<string, IconName> = {
   Fun: "sparkles-outline",
   Other: "ellipse-outline",
 };
-const groupIcons: Record<string, IconName> = {
-  "✈️": "airplane-outline",
-  "🏠": "home-outline",
-  "🍜": "restaurant-outline",
-  "🎉": "calendar-outline",
-  "🏖️": "sunny-outline",
-  "🚗": "car-outline",
-};
-function groupIcon(emoji: string): IconName {
-  return groupIcons[emoji] || "people-outline";
-}
 type Screen =
-  "home" | "group" | "add" | "create" | "join" | "settle" | "member" | "insights" | "groups" | "settings";
+  | "home"
+  | "group"
+  | "add"
+  | "create"
+  | "join"
+  | "settle"
+  | "member"
+  | "insights"
+  | "groups"
+  | "settings"
+  | "activity";
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -179,7 +197,9 @@ function Tap({
   onPress,
   style,
   disabled,
+  label,
 }: {
+  label?: string;
   children: React.ReactNode;
   onPress: () => void;
   style?: any;
@@ -192,6 +212,7 @@ function Tap({
   return (
     <AnimatedPressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       style={[style, motion]}
       disabled={disabled}
       onPress={() => {
@@ -216,8 +237,11 @@ function Reveal({
   children: React.ReactNode;
   delay?: number;
 }) {
+  const reduced = useReducedMotion();
   return (
-    <Animated.View entering={FadeInDown.delay(delay).duration(420)}>
+    <Animated.View
+      entering={reduced ? undefined : FadeInDown.delay(delay).duration(260)}
+    >
       {children}
     </Animated.View>
   );
@@ -243,7 +267,11 @@ function Button({
     >
       <View style={[s.button, secondary && s.buttonSecondary]}>
         {icon && (
-          <Icon name={icon} size={19} color={secondary ? C.accent : "#FFFFFF"} />
+          <Icon
+            name={icon}
+            size={19}
+            color={secondary ? C.accent : "#FFFFFF"}
+          />
         )}
         <Text style={[s.buttonText, secondary && { color: C.accent }]}>
           {title}
@@ -274,10 +302,13 @@ function Field({
         value={value}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor="#9AA6B7"
+        accessibilityLabel={label}
+        placeholderTextColor={C.muted}
         keyboardType={keyboardType}
         secureTextEntry={secure}
-        autoCapitalize={keyboardType === "email-address" ? "none" : "sentences"}
+        autoCapitalize={
+          secure || keyboardType === "email-address" ? "none" : "sentences"
+        }
         style={s.input}
         selectionColor={C.accent}
       />
@@ -314,7 +345,11 @@ function Header({
     <View style={s.header}>
       <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
         {back && (
-          <Tap onPress={back} style={{ marginRight: 14, padding: 6 }}>
+          <Tap
+            label="Go back"
+            onPress={back}
+            style={{ marginRight: 14, padding: 6 }}
+          >
             <Icon name="arrow-back" size={23} color={C.text} />
           </Tap>
         )}
@@ -339,7 +374,7 @@ function AuthScreen() {
     if (!email.trim() || password.length < 6 || (signup && !name.trim()))
       return Alert.alert(
         "Check your details",
-        "Enter a name, email, and a password with at least 6 characters.",
+        "Enter your email and a password with at least 6 characters. Include your name when creating an account.",
       );
     setBusy(true);
     try {
@@ -367,7 +402,7 @@ function AuthScreen() {
   }
   return (
     <SafeAreaView style={s.root}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <ScrollView
         contentContainerStyle={s.authScroll}
         keyboardShouldPersistTaps="handled"
@@ -376,15 +411,13 @@ function AuthScreen() {
           <Icon name="git-compare-outline" size={30} color="#FFFFFF" />
         </View>
         <Text style={s.eyebrow}>ORBIT SPLIT</Text>
-        <Text style={s.authTitle}>Shared expenses,{"\n"}made simple.</Text>
+        <Text style={s.authTitle}>
+          {signup ? "Create your account" : "Welcome back"}
+        </Text>
         <Text style={s.subtitle}>
-          Clear balances for trips, homes, and everything in between.
+          Sign in to share expenses and balances with your group.
         </Text>
         <View style={s.authCard}>
-          <Text style={s.sectionTitle}>
-            {signup ? "Create an account" : "Sign in"}
-          </Text>
-          <View style={{ height: 22 }} />
           {signup && (
             <Field
               label="YOUR NAME"
@@ -437,7 +470,7 @@ type AppState = {
   loading: boolean;
   go: (screen: Screen, id?: string) => void;
   refresh: () => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 };
 const AppContext = createContext<AppState | null>(null);
 function useApp() {
@@ -457,57 +490,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [loading, setLoading] = useState(false);
   const writing = useRef(false);
+  const revision = useRef(0);
+  const activeUser = useRef(session?.user.id);
+  const pending = useRef(false);
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setAuthReady(true);
-    });
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, next) => {
-        setSession(next);
-        if (!next) {
+        if (activeUser.current !== next?.user.id) {
+          revision.current++;
+          pending.current = false;
+          activeUser.current = next?.user.id;
           setData({ groups: [], expenses: [], settlements: [] });
+          setLoading(false);
         }
+        setSession(next);
+        setAuthReady(true);
       },
     );
     return () => listener.subscription.unsubscribe();
   }, []);
-  async function refresh() {
-    if (!session) return;
-    setLoading(true);
+  const refresh = useCallback(async (quiet = false) => {
+    if (!activeUser.current || (quiet && pending.current)) return;
+    const version = ++revision.current;
+    pending.current = true;
+    if (!quiet) setLoading(true);
     try {
-      setData(await loadSnapshot());
-    } catch (e: any) {
-      Alert.alert("Sync failed", e.message);
+      const next = await loadSnapshot();
+      if (version === revision.current) setData(next);
+    } catch (error) {
+      if (!quiet && version === revision.current)
+        Alert.alert(
+          "Sync failed",
+          error instanceof Error ? error.message : "Please try again.",
+        );
     } finally {
-      setLoading(false);
+      if (version === revision.current) {
+        setLoading(false);
+        pending.current = false;
+      }
     }
-  }
+  }, []);
+  const userId = session?.user.id;
   useEffect(() => {
-    if (!session?.user.id) return;
-    let active = true;
-    loadSnapshot()
-      .then((snapshot) => {
-        if (active) setData(snapshot);
-      })
-      .catch((error) => Alert.alert("Sync failed", error.message));
+    if (!userId) return;
+    const firstFrame = requestAnimationFrame(() => void refresh());
+    if (!configured) return () => cancelAnimationFrame(firstFrame);
+    const listener = DeviceState.addEventListener("change", (state) => {
+      if (state === "active") void refresh(true);
+    });
+    const timer = setInterval(() => {
+      if (DeviceState.currentState === "active") void refresh(true);
+    }, 15000);
     return () => {
-      active = false;
+      cancelAnimationFrame(firstFrame);
+      clearInterval(timer);
+      listener.remove();
     };
-  }, [session?.user.id]);
+  }, [userId, refresh]);
   function go(next: Screen, id?: string) {
     const destination = next === "home" ? "/" : `/${next}`;
     const route = id ? { pathname: destination, params: { id } } : destination;
     router.navigate(route as any);
   }
-  async function action(run: () => Promise<any>, after?: () => void) {
+  async function action(
+    run: () => Promise<any>,
+    after?: (result: any) => void,
+  ) {
     if (writing.current) return;
     writing.current = true;
     try {
-      await run();
+      const result = await run();
       await refresh();
-      after?.();
+      after?.(result);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => {},
       );
@@ -522,6 +577,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{ session, authReady, data, loading, go, refresh, action }}
     >
       {children}
+      <NoticeHost />
     </AppContext.Provider>
   );
 }
@@ -540,7 +596,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   const { loading } = useApp();
   return (
     <SafeAreaView style={s.root}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={{ flex: 1 }}>{children}</View>
       {loading && (
         <View style={s.syncDot}>
@@ -550,26 +606,35 @@ function Frame({ children }: { children: React.ReactNode }) {
     </SafeAreaView>
   );
 }
-function dashboardActions(go: (s: Screen, id?: string) => void, data: Snapshot): DashboardActions {
+function dashboardActions(
+  go: (s: Screen, id?: string) => void,
+  data: Snapshot,
+): DashboardActions {
   return {
     home: () => go("home"),
+    activity: () => go("activity"),
+    create: () => go("create"),
+    join: () => go("join"),
     insights: () => go("insights"),
     groups: () => go("groups"),
     settings: () => go("settings"),
     add: () => {
       if (data.groups.length === 0) go("create");
       else if (data.groups.length === 1) go("add", data.groups[0].id);
-      else go("groups");
+      else go("groups", "pick-expense");
     },
   };
 }
 function accountAction() {
   return configured
     ? supabase!.auth.signOut()
-    : Alert.alert("Local preview", "Saved only on this phone. Add Supabase settings for accounts and friend sync.");
+    : Alert.alert(
+        "Local preview",
+        "Saved only on this phone. Add Supabase settings for accounts and friend sync.",
+      );
 }
 export function HomeRoute() {
-  const { data, session, authReady, go, refresh } = useApp();
+  const { data, session, authReady, go } = useApp();
   if (!authReady || !session) return <Gate />;
   return (
     <Frame>
@@ -578,8 +643,21 @@ export function HomeRoute() {
         userId={session.user.id}
         actions={dashboardActions(go, data)}
         openGroup={(id) => go("group", id)}
-        refresh={refresh}
         preview={!configured}
+      />
+    </Frame>
+  );
+}
+export function ActivityRoute() {
+  const { data, session, authReady, go } = useApp();
+  if (!authReady || !session) return <Gate />;
+  return (
+    <Frame>
+      <DashboardActivity
+        data={data}
+        userId={session.user.id}
+        actions={dashboardActions(go, data)}
+        openGroup={(id) => go("group", id)}
       />
     </Frame>
   );
@@ -587,17 +665,65 @@ export function HomeRoute() {
 export function InsightsRoute() {
   const { data, session, authReady, go } = useApp();
   if (!authReady || !session) return <Gate />;
-  return <Frame><DashboardInsights data={data} userId={session.user.id} actions={dashboardActions(go, data)} /></Frame>;
+  return (
+    <Frame>
+      <DashboardInsights
+        data={data}
+        userId={session.user.id}
+        actions={dashboardActions(go, data)}
+      />
+    </Frame>
+  );
 }
 export function GroupsRoute() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const { data, session, authReady, go } = useApp();
   if (!authReady || !session) return <Gate />;
-  return <Frame><DashboardGroups data={data} userId={session.user.id} actions={dashboardActions(go, data)} openGroup={(id) => go("group", id)} createGroup={() => go("create")} joinGroup={() => go("join")} preview={!configured} /></Frame>;
+  if (id === "pick-expense") {
+    return (
+      <Frame>
+        <ScrollView contentContainerStyle={s.page}>
+          <Header title="Choose a group" back={() => router.back()} />
+          {data.groups.map((group) => (
+            <Tap
+              key={group.id}
+              style={s.optionRow}
+              onPress={() => go("add", group.id)}
+            >
+              <Text style={s.cardTitle}>{group.name}</Text>
+              <Text style={s.optionValue}>{group.currency}</Text>
+            </Tap>
+          ))}
+        </ScrollView>
+      </Frame>
+    );
+  }
+  return (
+    <Frame>
+      <DashboardGroups
+        data={data}
+        userId={session.user.id}
+        actions={dashboardActions(go, data)}
+        openGroup={(id) => go("group", id)}
+        preview={!configured}
+      />
+    </Frame>
+  );
 }
 export function SettingsRoute() {
   const { data, session, authReady, go, refresh } = useApp();
   if (!authReady || !session) return <Gate />;
-  return <Frame><DashboardSettings actions={dashboardActions(go, data)} refresh={refresh} signOut={accountAction} preview={!configured} /></Frame>;
+  return (
+    <Frame>
+      <DashboardSettings
+        email={session.user.email}
+        actions={dashboardActions(go, data)}
+        refresh={refresh}
+        signOut={accountAction}
+        preview={!configured}
+      />
+    </Frame>
+  );
 }
 export function CreateRoute() {
   const { session, authReady, go, action } = useApp();
@@ -667,11 +793,14 @@ export function AddRoute() {
   );
 }
 export function SettleRoute() {
+  const { recipient } = useLocalSearchParams<{ recipient?: string }>();
   const { group, data, session, authReady, go, action } = useRouteGroup();
   if (!authReady || !session) return <Gate />;
   return group ? (
     <Frame>
       <Settle
+        key={group.id + ":" + (recipient ?? "")}
+        initialRecipient={recipient}
         group={group}
         data={data}
         userId={session.user.id}
@@ -707,8 +836,9 @@ function GroupDetail({
   userId: string;
   go: (s: Screen, id?: string) => void;
   refresh: () => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const [showBalances, setShowBalances] = useState(false);
   const expenses = data.expenses.filter((e) => e.groupId === group.id),
     settlements = data.settlements.filter((t) => t.groupId === group.id);
   const net = balances(
@@ -729,15 +859,50 @@ function GroupDetail({
       );
       return;
     }
-    await Clipboard.setStringAsync(group.inviteCode);
-    await NativeShare.share({
-      message: `Join my ${group.name} group on Orbit Split. Invite code: ${group.inviteCode}`,
-    });
+    try {
+      if (Platform.OS === "web") {
+        await Clipboard.setStringAsync(group.inviteCode);
+        Alert.alert("Invite code copied", group.inviteCode);
+      } else {
+        await NativeShare.share({
+          message: `Join my ${group.name} group on Orbit Split. Invite code: ${group.inviteCode}`,
+        });
+      }
+    } catch {
+      Alert.alert("Group invite code", group.inviteCode);
+    }
   }
   const activity = [
     ...expenses.map((e) => ({ ...e, kind: "expense" as const })),
     ...settlements.map((t) => ({ ...t, kind: "settlement" as const })),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  function monthLabel(date: string) {
+    return new Date(date).toLocaleDateString("en-IN", {
+      month: "long",
+      year: "numeric",
+    });
+  }
+  function openEntry(item: (typeof activity)[number]) {
+    const title = item.kind === "expense" ? item.title : "Settle up Recorded";
+    const lines =
+      item.kind === "expense"
+        ? [
+            `${name(item.paidBy)} paid ${formatMoney(item.amountCents, group.currency)}`,
+            ...item.shares.map(
+              (share) =>
+                `${name(share.userId)} · ${formatMoney(share.cents, group.currency)}`,
+            ),
+          ]
+        : [
+            `${name(item.from)} → ${name(item.to)} · ${formatMoney(item.amountCents, group.currency)}`,
+          ];
+    Alert.alert(title, lines.join("\n"), [
+      { text: "Close", style: "cancel" },
+      ...(item.createdBy === userId
+        ? [{ text: "Remove entry", onPress: () => confirmCorrection(item) }]
+        : []),
+    ]);
+  }
   function confirmCorrection(item: (typeof activity)[number]) {
     if (item.createdBy !== userId) return;
     Alert.alert(
@@ -756,65 +921,31 @@ function GroupDetail({
   return (
     <ScrollView contentContainerStyle={s.page}>
       <Header
-        title="Group details"
-        back={() => go("home")}
-        right={
-          configured ? (
-            <Tap onPress={invite} style={s.iconButton}>
-              <Icon name="share-outline" size={21} color={C.text} />
-            </Tap>
-          ) : undefined
+        title={group.name}
+        eyebrow={
+          group.members.length +
+          (group.members.length === 1 ? " member" : " members") +
+          " · " +
+          group.currency
         }
+        back={() => go("home")}
       />
       <Reveal>
-        <View style={s.groupHero}>
-          <View style={s.groupHeroIcon}>
-            <Icon name={groupIcon(group.emoji)} size={25} color={C.accent} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.groupHeroTitle}>{group.name}</Text>
-            <Text style={s.cardSub}>
-              {group.members.length} members · {group.currency}
-            </Text>
-          </View>
-          {configured && (
-            <Icon name="people-outline" size={22} color={C.muted} />
-          )}
-        </View>
-      </Reveal>
-      <Reveal delay={70}>
-        <LinearGradient
-          colors={[palette.heroStart, palette.heroMiddle, palette.heroEnd]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={s.balanceCard}
-        >
-
-          <Text style={s.heroKicker}>YOUR GROUP BALANCE</Text>
-          <Text
-            style={s.bigBalance}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}
-          >
+        <View style={s.groupBalance}>
+          <Text style={s.coverLabel}>
+            {(net[userId] || 0) > 0
+              ? "YOU ARE OWED"
+              : (net[userId] || 0) < 0
+                ? "YOU OWE"
+                : transfers.length
+                  ? "YOUR BALANCE IS SETTLED"
+                  : "ALL SETTLED"}
+          </Text>
+          <Text style={s.coverFigure}>
             {formatMoney(Math.abs(net[userId] || 0), group.currency)}
           </Text>
-          <Text style={s.balanceCaption}>
-            {net[userId] > 0
-              ? "You are owed"
-              : net[userId] < 0
-                ? "You need to pay"
-                : "All settled up"}
-          </Text>
-        </LinearGradient>
+        </View>
       </Reveal>
-      {configured && (
-        <Tap onPress={invite} style={s.invite}>
-          <Icon name="link-outline" size={17} color={C.accent} />
-          <Text style={s.inviteCode}>Invite code {group.inviteCode}</Text>
-          <Icon name="copy-outline" size={17} color={C.accent} />
-        </Tap>
-      )}
       <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
         <View style={{ flex: 1 }}>
           <Button
@@ -826,92 +957,164 @@ function GroupDetail({
         <View style={{ flex: 1 }}>
           <Button
             title="Settle up"
+            disabled={group.members.length < 2}
             icon="checkmark-circle-outline"
             secondary
             onPress={() => go("settle", group.id)}
           />
         </View>
       </View>
-      {!configured && (
-        <View style={{ marginTop: 12 }}>
-          <Button
-            title="Add a friend"
-            icon="person-add-outline"
-            secondary
-            onPress={() => go("member", group.id)}
-          />
-        </View>
-      )}
-      <View style={s.sectionRow}>
-        <Text style={s.sectionTitle}>Balances</Text>
-        <Text style={s.count}>{transfers.length} payments</Text>
-      </View>
-      {transfers.length ? (
-        transfers.map((t, i) => (
-          <View style={s.transferCard} key={i}>
-            <Icon
-              name="arrow-forward-circle-outline"
-              size={30}
-              color={C.accent}
-            />
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={s.cardTitle}>
-                {name(t.from)} → {name(t.to)}
-              </Text>
-              <Text style={s.cardSub}>suggested payment</Text>
-            </View>
-            <Text style={s.balance}>
-              {formatMoney(t.cents, group.currency)}
-            </Text>
-          </View>
-        ))
-      ) : (
-        <Text style={s.quiet}>No payments are needed right now.</Text>
-      )}
-      <View style={s.sectionRow}>
-        <Text style={s.sectionTitle}>Recent activity</Text>
-        <Text style={s.count}>{activity.length} items</Text>
-      </View>
-      {activity.map((item) => (
-        <Tap
-          key={item.id}
-          disabled={item.createdBy !== userId}
-          onPress={() => confirmCorrection(item)}
-        >
-          <View style={s.activityCard}>
-            <View style={s.activityIcon}>
-              <Icon
-                name={
-                  item.kind === "expense"
-                    ? icons[item.category] || "ellipse-outline"
-                    : "checkmark-done-outline"
+      <Tap
+        style={s.optionRow}
+        onPress={configured ? invite : () => go("member", group.id)}
+      >
+        <Text style={s.cardTitle}>
+          {configured ? "Invite friends" : "Add a friend"}
+        </Text>
+        <Icon name="person-add-outline" size={20} color={C.accent} />
+      </Tap>
+      <Tap style={s.optionRow} onPress={() => setShowBalances((open) => !open)}>
+        <Text style={s.cardTitle}>
+          {showBalances ? "Hide balances" : "View balances"}
+        </Text>
+        <Text style={s.cardSub}>
+          {transfers.length ? `${transfers.length} suggested` : "Settled"}
+        </Text>
+      </Tap>
+      {showBalances &&
+        (transfers.length ? (
+          transfers.map((transfer) => {
+            const row = (
+              <>
+                <Icon
+                  name="arrow-forward-circle-outline"
+                  size={24}
+                  color={C.accent}
+                />
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={s.cardTitle}>
+                    {transfer.from === userId
+                      ? `Settle up with ${name(transfer.to)}`
+                      : transfer.to === userId
+                        ? `${name(transfer.from)} owes you`
+                        : `${name(transfer.from)} pays ${name(transfer.to)}`}
+                  </Text>
+                </View>
+                <Text style={s.balance}>
+                  {formatMoney(transfer.cents, group.currency)}
+                </Text>
+              </>
+            );
+            const key = transfer.from + ":" + transfer.to;
+            return transfer.from === userId ? (
+              <Tap
+                key={key}
+                style={s.transferCard}
+                onPress={() =>
+                  router.navigate({
+                    pathname: "/settle",
+                    params: { id: group.id, recipient: transfer.to },
+                  })
                 }
-                size={22}
-                color={C.accent}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.cardTitle}>
-                {item.kind === "expense"
-                  ? item.title
-                  : `${name(item.from)} paid ${name(item.to)}`}
+              >
+                {row}
+              </Tap>
+            ) : (
+              <View key={key} style={s.transferCard}>
+                {row}
+              </View>
+            );
+          })
+        ) : (
+          <Text style={s.quiet}>No payments are needed right now.</Text>
+        ))}
+      <View style={s.sectionRow}>
+        <Text style={s.sectionTitle}>Receipts &amp; payments</Text>
+        <Text style={s.count}>
+          {activity.length} {activity.length === 1 ? "entry" : "entries"}
+        </Text>
+      </View>
+      {activity.map((item, index) => {
+        const month = monthLabel(item.createdAt);
+        const day = new Date(item.createdAt).getDate();
+        const newMonth =
+          index === 0 || monthLabel(activity[index - 1].createdAt) !== month;
+        const share =
+          item.kind === "expense"
+            ? (item.shares.find((entry) => entry.userId === userId)?.cents ?? 0)
+            : 0;
+        const paid = item.kind === "expense" && item.paidBy === userId;
+        const change =
+          item.kind === "expense"
+            ? paid
+              ? item.amountCents - share
+              : -share
+            : 0;
+        return (
+          <React.Fragment key={`${item.kind}:${item.id}`}>
+            {newMonth && (
+              <Text style={s.activityMonth} accessibilityRole="header">
+                {month}
               </Text>
-              <Text style={s.cardSub}>
-                {item.kind === "expense"
-                  ? `${name(item.paidBy)} paid · ${item.category}`
-                  : "Settlement"}{" "}
-                · {new Date(item.createdAt).toLocaleDateString()}
-              </Text>
-            </View>
-            <Text style={s.balance}>
-              {formatMoney(item.amountCents, group.currency)}
-            </Text>
-            {item.createdBy === userId && (
-              <Icon name="ellipsis-vertical" size={15} color={C.muted} />
             )}
-          </View>
-        </Tap>
-      ))}
+            <Tap onPress={() => openEntry(item)}>
+              <View style={s.activityCard}>
+                <Text style={s.activityDay}>
+                  {String(day).padStart(2, "0")}
+                </Text>
+                <View style={s.activityIcon}>
+                  <Icon
+                    name={
+                      item.kind === "expense"
+                        ? icons[item.category] || "ellipse-outline"
+                        : "checkmark-done-outline"
+                    }
+                    size={19}
+                    color={C.accent}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.cardTitle}>
+                    {item.kind === "expense"
+                      ? item.title
+                      : `${name(item.from)} → ${name(item.to)}`}
+                  </Text>
+                  <Text style={s.cardSub}>
+                    {item.kind === "expense"
+                      ? `${name(item.paidBy)} paid ${formatMoney(item.amountCents, group.currency)}`
+                      : "Settle up Recorded"}
+                  </Text>
+                </View>
+                <View style={s.activityEnd}>
+                  {item.kind === "settlement" ? (
+                    <Text style={s.balance}>
+                      {formatMoney(item.amountCents, group.currency)}
+                    </Text>
+                  ) : change === 0 ? (
+                    <Text style={s.cardSub}>
+                      {paid || share > 0 ? "No balance change" : "Not involved"}
+                    </Text>
+                  ) : (
+                    <>
+                      <Text style={s.cardSub}>
+                        {change > 0 ? "You lent" : "You owe"}
+                      </Text>
+                      <Text
+                        style={[
+                          s.balance,
+                          { color: change > 0 ? C.positive : C.negative },
+                        ]}
+                      >
+                        {formatMoney(Math.abs(change), group.currency)}
+                      </Text>
+                    </>
+                  )}
+                </View>
+              </View>
+            </Tap>
+          </React.Fragment>
+        );
+      })}
       {activity.length === 0 && (
         <Text style={s.quiet}>
           No activity yet. Add an expense to get started.
@@ -928,7 +1131,7 @@ function CreateGroup({
   action,
 }: {
   go: (s: Screen, id?: string) => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
   const [name, setName] = useState(""),
     [emoji, setEmoji] = useState("✈️"),
@@ -936,10 +1139,6 @@ function CreateGroup({
   return (
     <ScrollView contentContainerStyle={s.page}>
       <Header title="New group" eyebrow="GROUPS" back={() => go("home")} />
-      <Text style={s.formIntro}>Create a shared space</Text>
-      <Text style={s.subtitle}>
-        Keep expenses and balances together in one group.
-      </Text>
       <Field
         label="GROUP NAME"
         value={name}
@@ -982,7 +1181,7 @@ function CreateGroup({
           if (!name.trim()) return Alert.alert("Add a group name");
           action(
             () => createGroup(name, emoji, currency),
-            () => go("home"),
+            (id) => go("group", id),
           );
         }}
       />
@@ -994,7 +1193,7 @@ function JoinGroup({
   action,
 }: {
   go: (s: Screen, id?: string) => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
   const [code, setCode] = useState("");
   return (
@@ -1020,7 +1219,7 @@ function JoinGroup({
           if (!code.trim()) return Alert.alert("Enter a code");
           action(
             () => joinGroup(code),
-            () => go("home"),
+            (id) => go("group", id),
           );
         }}
       />
@@ -1034,7 +1233,7 @@ function AddMember({
 }: {
   group: Group;
   go: (s: Screen, id?: string) => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
   const [name, setName] = useState("");
   return (
@@ -1048,7 +1247,6 @@ function AddMember({
           eyebrow="LOCAL PREVIEW"
           back={() => go("group", group.id)}
         />
-        <Text style={s.formIntro}>Add a member</Text>
         <Text style={s.subtitle}>
           Add a name to try splitting with more people on this phone.
         </Text>
@@ -1081,7 +1279,7 @@ function AddExpense({
   group: Group;
   userId: string;
   go: (s: Screen, id?: string) => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
   const [title, setTitle] = useState(""),
     [amount, setAmount] = useState(""),
@@ -1089,167 +1287,475 @@ function AddExpense({
     [payer, setPayer] = useState(userId),
     [mode, setMode] = useState<SplitMode>("equal");
   const [selected, setSelected] = useState<string[]>(
-      group.members.map((m) => m.id),
-    ),
-    [values, setValues] = useState<Record<string, string>>({});
+    group.members.map((m) => m.id),
+  );
+  const [editing, setEditing] = useState<"payer" | "split" | "category" | null>(
+    null,
+  );
+  const modes = {
+    equal: "Equally",
+    exact: "Exact amounts",
+    percent: "Percentages",
+    shares: "Shares",
+  };
+  const [modeValues, setModeValues] = useState<
+    Partial<Record<SplitMode, Record<string, string>>>
+  >({});
+  const values = modeValues[mode] ?? {};
   const cents = parseMoney(amount),
     ids = group.members.filter((m) => selected.includes(m.id)).map((m) => m.id);
-  function save() {
-    if (!title.trim() || !cents)
-      return Alert.alert("Check the expense", "Add a title and valid amount.");
+  let preview: ReturnType<typeof calculateShares> | undefined;
+  let splitError = "";
+  if (cents) {
     try {
-      const shares = calculateShares(
+      preview = calculateShares(
         cents,
         ids,
         mode,
-        ids.map((id) => values[id] || ""),
+        ids.map((id) => values[id] ?? ""),
       );
-      action(
-        () => addExpense(group.id, title, category, cents, payer, mode, shares),
-        () => go("group", group.id),
-      );
-    } catch (e: any) {
-      Alert.alert("Check the split", e.message);
+    } catch (error) {
+      splitError =
+        error instanceof Error ? error.message : "Check the split values.";
     }
+  }
+  const memberName = (id: string) =>
+    id === userId
+      ? "You"
+      : group.members.find((member) => member.id === id)?.name ||
+        "Group member";
+  function toggle(panel: typeof editing) {
+    setEditing((current) => (current === panel ? null : panel));
+  }
+  function save() {
+    if (!title.trim() || !cents) {
+      Alert.alert("Check the expense", "Add a description and a valid amount.");
+      return;
+    }
+    if (!preview) {
+      setEditing("split");
+      Alert.alert("Check the split", splitError);
+      return;
+    }
+    const shares = preview;
+    action(
+      () =>
+        addExpense(
+          group.id,
+          title.trim(),
+          category,
+          cents,
+          payer,
+          mode,
+          shares,
+        ),
+      () => go("group", group.id),
+    );
   }
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 25 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <LinearGradient colors={[palette.heroStart, palette.heroMiddle, palette.heroEnd]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.addHero}>
-
-          <View style={s.addHeroTop}>
-            <Tap onPress={() => go("group", group.id)} style={s.addBack}><Icon name="arrow-back" size={21} color="#FFFFFF" /></Tap>
-            <Text style={s.addTopTitle}>Add expense</Text>
-            <View style={{ width: 38 }} />
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 25 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={s.editor}>
+          <Header
+            title="Add expense"
+            eyebrow={group.name}
+            back={() => go("group", group.id)}
+          />
+          <View style={s.amountCard}>
+            <Text style={s.label}>AMOUNT · {group.currency}</Text>
+            <View style={s.amountLine}>
+              <Text style={s.amountUnit}>
+                {formatMoney(0, group.currency).replace(/[\d.,\s\u00a0]/g, "")}
+              </Text>
+              <TextInput
+                value={amount}
+                onChangeText={setAmount}
+                placeholder="0.00"
+                placeholderTextColor={C.muted}
+                keyboardType="decimal-pad"
+                style={s.amountInput}
+                accessibilityLabel={`Amount in ${group.currency}`}
+              />
+            </View>
           </View>
-          <Text style={s.addAmountLabel}>ENTER AMOUNT</Text>
-          <View style={s.addAmountRow}>
-            <Text style={s.addAmountSymbol}>{formatMoney(0, group.currency).replace(/[\d.,\s\u00a0]/g, "")}</Text>
-            <TextInput value={amount} onChangeText={setAmount} placeholder="0.00" placeholderTextColor="#A8BCAF" keyboardType="decimal-pad" selectionColor="#FFFFFF" style={[s.addAmountInput, { width: Math.min(230, Math.max(120, (amount.length || 4) * 23)) }]} accessibilityLabel={`Amount in ${group.currency}`} />
+          <Field
+            label="DESCRIPTION"
+            value={title}
+            onChange={setTitle}
+            placeholder="What was this for?"
+          />
+          <View style={s.optionsCard}>
+            <Tap style={s.optionRow} onPress={() => toggle("payer")}>
+              <Text style={s.cardTitle}>Paid by</Text>
+              <Text style={s.optionValue}>{memberName(payer)}</Text>
+            </Tap>
+            {editing === "payer" && (
+              <View style={s.optionPanel}>
+                {group.members.map((member) => (
+                  <Pill
+                    key={member.id}
+                    title={memberName(member.id)}
+                    active={payer === member.id}
+                    onPress={() => {
+                      setPayer(member.id);
+                      setEditing(null);
+                    }}
+                  />
+                ))}
+              </View>
+            )}
+            <Tap style={s.optionRow} onPress={() => toggle("split")}>
+              <Text style={s.cardTitle}>Split</Text>
+              <Text style={s.optionValue}>
+                {modes[mode]} · {ids.length}{" "}
+                {ids.length === 1 ? "person" : "people"}
+              </Text>
+            </Tap>
+            {editing === "split" && (
+              <View style={s.splitPanel}>
+                <View style={s.optionPanel}>
+                  {(Object.keys(modes) as SplitMode[]).map((value) => (
+                    <Pill
+                      key={value}
+                      title={modes[value]}
+                      active={mode === value}
+                      onPress={() => setMode(value)}
+                    />
+                  ))}
+                </View>
+                <Text style={s.cardTitle}>Participants</Text>
+                <View style={s.optionPanel}>
+                  {group.members.map((member) => (
+                    <Pill
+                      key={member.id}
+                      title={memberName(member.id)}
+                      active={selected.includes(member.id)}
+                      onPress={() =>
+                        setSelected((current) =>
+                          current.includes(member.id)
+                            ? current.filter((id) => id !== member.id)
+                            : [...current, member.id],
+                        )
+                      }
+                    />
+                  ))}
+                </View>
+                {mode !== "equal" &&
+                  ids.map((id) => (
+                    <Field
+                      key={`${mode}:${id}`}
+                      label={`${memberName(id)} · ${mode === "exact" ? group.currency : mode === "percent" ? "%" : "shares"}`}
+                      value={values[id] ?? ""}
+                      onChange={(value) =>
+                        setModeValues((current) => ({
+                          ...current,
+                          [mode]: { ...current[mode], [id]: value },
+                        }))
+                      }
+                      placeholder="0"
+                      keyboardType="decimal-pad"
+                    />
+                  ))}
+                {!!splitError && <Text style={s.splitError}>{splitError}</Text>}
+                {preview?.map((share) => (
+                  <View key={share.userId} style={s.shareRow}>
+                    <Text style={s.cardSub}>{memberName(share.userId)}</Text>
+                    <Text style={s.cardTitle}>
+                      {formatMoney(share.cents, group.currency)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+            <Tap style={s.optionRow} onPress={() => toggle("category")}>
+              <Text style={s.cardTitle}>Category</Text>
+              <Text style={s.optionValue}>{category}</Text>
+            </Tap>
+            {editing === "category" && (
+              <View style={s.optionPanel}>
+                {categories.map((value) => (
+                  <Pill
+                    key={value}
+                    title={value}
+                    active={category === value}
+                    onPress={() => {
+                      setCategory(value);
+                      setEditing(null);
+                    }}
+                  />
+                ))}
+              </View>
+            )}
           </View>
-          <Text style={s.addGroupName}>{group.name} · {group.currency}</Text>
-        </LinearGradient>
-        <View style={s.addSheet}>
-          <Field label="DESCRIPTION" value={title} onChange={setTitle} placeholder="What was this for?" />
-          <Text style={s.addSectionTitle}>Category</Text>
-          <View style={s.addCategoryGrid}>
-            {categories.map((value) => <Tap key={value} onPress={() => setCategory(value)} style={[s.addCategoryTile, category === value && s.addCategoryActive]}>
-              <Icon name={icons[value]} size={21} color={category === value ? C.accent : C.muted} />
-              <Text style={[s.addCategoryText, category === value && s.addCategoryTextActive]}>{value}</Text>
-            </Tap>)}
-          </View>
-          <Text style={s.addSectionTitle}>Paid by</Text>
-          <View style={s.pillRow}>{group.members.map((member) => <Pill key={member.id} title={member.id === userId ? "You" : member.name} active={payer === member.id} onPress={() => setPayer(member.id)} />)}</View>
-          <Text style={s.addSectionTitle}>Split between</Text>
-          <View style={s.pillRow}>{group.members.map((member) => <Pill key={member.id} title={member.id === userId ? "You" : member.name} active={selected.includes(member.id)} onPress={() => setSelected(selected.includes(member.id) ? selected.filter((id) => id !== member.id) : [...selected, member.id])} />)}</View>
-          <Text style={s.addSectionTitle}>Split method</Text>
-          <View style={s.pillRow}>{([ ["equal", "Equally"], ["exact", "Amounts"], ["percent", "Percent"], ["shares", "Shares"] ] as [SplitMode, string][]).map(([value, label]) => <Pill key={value} title={label} active={mode === value} onPress={() => setMode(value)} />)}</View>
-          {mode === "equal" ? <View style={s.preview}><Icon name="sparkles-outline" size={20} color={C.accent} /><Text style={s.previewText}>{cents && ids.length ? `Each person pays about ${formatMoney(Math.floor(cents / ids.length), group.currency)}` : "Select people and enter an amount to preview."}</Text></View> : ids.map((id) => <Field key={id} label={`${group.members.find((member) => member.id === id)?.name.toUpperCase()} · ${mode === "exact" ? group.currency : mode === "percent" ? "%" : "SHARES"}`} value={values[id] || ""} onChange={(value) => setValues({ ...values, [id]: value })} placeholder="0" keyboardType="decimal-pad" />)}
-          <Text style={s.footer}>Every cent is allocated, even when a split rounds unevenly.</Text>
+          {preview && (
+            <View style={s.personalShare}>
+              <Text style={s.cardTitle}>Your share</Text>
+              <Text style={s.balance}>
+                {formatMoney(
+                  preview.find((entry) => entry.userId === userId)?.cents || 0,
+                  group.currency,
+                )}
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
-      <View style={s.addSaveBar}><Button title={cents ? `Save expense · ${formatMoney(cents, group.currency)}` : "Save expense"} icon="checkmark" onPress={save} /></View>
+      <View style={s.addSaveBar}>
+        <Button
+          title={
+            cents
+              ? `Save expense · ${formatMoney(cents, group.currency)}`
+              : "Save expense"
+          }
+          icon="checkmark"
+          onPress={save}
+        />
+      </View>
     </KeyboardAvoidingView>
   );
 }
 function Settle({
   group,
+  initialRecipient,
   data,
   userId,
   go,
   action,
 }: {
   group: Group;
+  initialRecipient?: string;
   data: Snapshot;
   userId: string;
   go: (s: Screen, id?: string) => void;
-  action: (run: () => Promise<any>, after?: () => void) => void;
+  action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
   const net = balances(
     group.members.map((m) => m.id),
     data.expenses.filter((e) => e.groupId === group.id),
     data.settlements.filter((t) => t.groupId === group.id),
   );
-  const transfers = simplifyDebts(net),
-    [to, setTo] = useState(
-      group.members.find((m) => m.id !== userId)?.id || userId,
-    ),
-    [amount, setAmount] = useState("");
-  const suggestion = transfers.find((t) => t.from === userId && t.to === to);
+  const { outgoing, incoming } = settlementPlan(net, userId);
+  const [recipient, setRecipient] = useState(initialRecipient);
+  const [enteredAmount, setEnteredAmount] = useState<string>();
+  const to =
+    group.members.find(
+      (member) => member.id === recipient && member.id !== userId,
+    )?.id ?? outgoing[0]?.to;
+  const suggestion = outgoing.find((transfer) => transfer.to === to);
+  const amount =
+    enteredAmount ?? (suggestion ? (suggestion.cents / 100).toFixed(2) : "");
+  const paymentCents = parseMoney(amount);
+  const remaining =
+    suggestion && Math.max(0, suggestion.cents - (paymentCents ?? 0));
+  const name = (id: string) =>
+    group.members.find((member) => member.id === id)?.name || "Group member";
+
+  function selectRecipient(id: string) {
+    setRecipient(id);
+    setEnteredAmount(undefined);
+  }
+
+  function save() {
+    const cents = paymentCents;
+    if (
+      !cents ||
+      !to ||
+      to === userId ||
+      !group.members.some((member) => member.id === to)
+    ) {
+      Alert.alert(
+        "Check the payment",
+        "Choose a friend and enter a valid amount.",
+      );
+      return;
+    }
+    const record = () =>
+      action(
+        () => recordSettlement(group.id, userId, to, cents),
+        () => go("group", group.id),
+      );
+    if (cents > (suggestion?.cents ?? 0)) {
+      const detail = suggestion
+        ? `You entered ${formatMoney(cents, group.currency)}. Your suggested payment to ${name(to)} is ${formatMoney(suggestion.cents, group.currency)}.`
+        : `You have no suggested payment to ${name(to)}. Recording ${formatMoney(cents, group.currency)} will change your balances.`;
+      Alert.alert("Confirm this payment", detail, [
+        { text: "Go back", style: "cancel" },
+        { text: "Record payment", onPress: record },
+      ]);
+      return;
+    }
+    record();
+  }
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ScrollView contentContainerStyle={s.page}>
+      <ScrollView
+        contentContainerStyle={s.page}
+        keyboardShouldPersistTaps="handled"
+      >
         <Header
           title="Settle up"
           eyebrow={group.name.toUpperCase()}
           back={() => go("group", group.id)}
         />
-        <Text style={s.formIntro}>Record a payment</Text>
-        <Text style={s.subtitle}>Record a payment after you have sent it.</Text>
-        <Text style={s.label}>PAID BY</Text>
-        <View style={s.pillRow}>
-          <Pill title="You" active onPress={() => {}} />
-        </View>
-        <Text style={s.label}>WHO RECEIVED IT?</Text>
+        <Text style={s.subtitle}>
+          Record money you have already sent. Suggested payments use the net
+          balance of everyone in this group.
+        </Text>
+        {incoming.length > 0 && (
+          <View>
+            <Text style={s.label}>OWED TO YOU</Text>
+            {incoming.map((transfer) => (
+              <View key={transfer.from} style={s.optionRow}>
+                <Text style={s.cardTitle}>{name(transfer.from)} owes you</Text>
+                <Text style={s.balance}>
+                  {formatMoney(transfer.cents, group.currency)}
+                </Text>
+              </View>
+            ))}
+            <Text style={s.quiet}>
+              The person who sends a payment records it.
+            </Text>
+          </View>
+        )}
+        {outgoing.length > 0 ? (
+          <View>
+            <Text style={s.label}>SUGGESTED PAYMENTS</Text>
+            {outgoing.map((transfer) => (
+              <Tap
+                key={transfer.to}
+                onPress={() => selectRecipient(transfer.to)}
+                style={s.optionRow}
+              >
+                <Text style={s.cardTitle}>
+                  Settle up with {name(transfer.to)}
+                </Text>
+                <Text style={s.balance}>
+                  {formatMoney(transfer.cents, group.currency)}
+                </Text>
+              </Tap>
+            ))}
+          </View>
+        ) : (
+          <Text style={s.quiet}>You have no suggested payments to send.</Text>
+        )}
+        <Text style={s.label}>WHO DID YOU PAY?</Text>
         <View style={s.pillRow}>
           {group.members
-            .filter((m) => m.id !== userId)
-            .map((m) => (
+            .filter((member) => member.id !== userId)
+            .map((member) => (
               <Pill
-                key={m.id}
-                title={m.name}
-                active={to === m.id}
-                onPress={() => setTo(m.id)}
+                key={member.id}
+                title={member.name}
+                active={to === member.id}
+                onPress={() => selectRecipient(member.id)}
               />
             ))}
         </View>
-        {suggestion && (
-          <Tap
-            onPress={() => setAmount((suggestion.cents / 100).toFixed(2))}
-            style={s.preview}
-          >
-            <Icon name="bulb-outline" size={20} color={C.accent} />
-            <Text style={s.previewText}>
-              Suggested: {formatMoney(suggestion.cents, group.currency)} · tap
-              to fill
-            </Text>
-          </Tap>
+        {to && (
+          <View style={s.optionRow}>
+            <Text style={s.cardTitle}>Paying {name(to)}</Text>
+            {suggestion && (
+              <Text style={s.balance}>
+                {formatMoney(suggestion.cents, group.currency)} due
+              </Text>
+            )}
+          </View>
         )}
         <Field
-          label={`AMOUNT · ${group.currency}`}
+          label={`PAYMENT AMOUNT · ${group.currency}`}
           value={amount}
-          onChange={setAmount}
+          onChange={(value) => {
+            setRecipient(to);
+            setEnteredAmount(value);
+          }}
           placeholder="0.00"
           keyboardType="decimal-pad"
         />
-        <Button
-          title="Record payment"
-          icon="checkmark"
-          onPress={() => {
-            const cents = parseMoney(amount);
-            if (!cents || userId === to)
-              return Alert.alert(
-                "Check the payment",
-                "Choose a friend and a valid amount.",
-              );
-            action(
-              () => recordSettlement(group.id, userId, to, cents),
-              () => go("group", group.id),
-            );
-          }}
-        />
+        {suggestion && paymentCents && paymentCents <= suggestion.cents && (
+          <View style={s.personalShare} accessibilityLiveRegion="polite">
+            <Text style={s.cardTitle}>Remaining after payment</Text>
+            <Text style={s.balance}>
+              {formatMoney(remaining ?? 0, group.currency)}
+            </Text>
+          </View>
+        )}
+        <View style={{ marginTop: 14 }}>
+          <Button title="Record payment" icon="checkmark" onPress={save} />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
+  groupBalance: {
+    padding: 20,
+    borderRadius: 17,
+    backgroundColor: palette.heroStart,
+  },
+  coverLabel: {
+    color: "#DEDAEC",
+    fontSize: 11,
+    letterSpacing: 1.4,
+    fontWeight: "700",
+  },
+  coverFigure: {
+    color: "white",
+    fontFamily: postcardSerif,
+    fontVariant: ["tabular-nums"],
+    fontSize: 41,
+    marginTop: 5,
+  },
+  editor: {
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+  },
+  amountCard: {
+    backgroundColor: C.card,
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 22,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  amountLine: { flexDirection: "row", gap: 8, alignItems: "center" },
+  amountUnit: { fontFamily: postcardSerif, fontSize: 30, color: C.accent },
+  amountInput: {
+    flex: 1,
+    color: C.text,
+    fontFamily: postcardSerif,
+    fontSize: 38,
+    paddingVertical: 2,
+  },
+  optionsCard: {
+    paddingHorizontal: 15,
+    paddingBottom: 2,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 16,
+    backgroundColor: C.card,
+  },
+  personalShare: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: 16,
+    marginTop: 14,
+    borderRadius: 14,
+    backgroundColor: palette.pale,
+  },
   page: {
     width: "100%",
     maxWidth: 560,
@@ -1257,7 +1763,14 @@ const s = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 54,
   },
-  authScroll: { padding: 26, flexGrow: 1, justifyContent: "center" },
+  authScroll: {
+    width: "100%",
+    maxWidth: 500,
+    alignSelf: "center",
+    padding: 26,
+    flexGrow: 1,
+    justifyContent: "center",
+  },
   header: {
     paddingTop: 16,
     paddingBottom: 22,
@@ -1267,8 +1780,8 @@ const s = StyleSheet.create({
   },
   headerTitle: {
     color: C.text,
-    fontSize: 28,
-    fontWeight: "700",
+    fontSize: 31,
+    fontFamily: postcardSerif,
     letterSpacing: -0.7,
   },
   eyebrow: {
@@ -1277,13 +1790,6 @@ const s = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 1.5,
     marginBottom: 7,
-  },
-  iconButton: {
-    padding: 10,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 12,
-    backgroundColor: C.card,
   },
   brand: {
     width: 62,
@@ -1339,23 +1845,61 @@ const s = StyleSheet.create({
     color: C.text,
     fontSize: 16,
   },
-  addHero: { paddingTop: 18, paddingHorizontal: 20, paddingBottom: 39, minHeight: 225, overflow: "hidden" },
-  addHeroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  addBack: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#FFFFFF25", alignItems: "center", justifyContent: "center" },
-  addTopTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
-  addAmountLabel: { color: "#C6D9CE", textAlign: "center", fontSize: 10, fontWeight: "700", letterSpacing: 1, marginTop: 31 },
-  addAmountRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", marginTop: 3 },
-  addAmountSymbol: { color: "#FFFFFF", fontSize: 37, fontWeight: "700" },
-  addAmountInput: { color: "#FFFFFF", fontSize: 38, fontWeight: "700", textAlign: "left", paddingVertical: 0 },
-  addGroupName: { color: "#C6D9CE", textAlign: "center", fontSize: 12, marginTop: 3 },
-  addSheet: { backgroundColor: C.bg, borderTopLeftRadius: 25, borderTopRightRadius: 25, marginTop: -24, padding: 20, minHeight: 620 },
-  addSectionTitle: { color: C.text, fontSize: 15, fontWeight: "700", marginTop: 4, marginBottom: 14 },
-  addCategoryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 22 },
-  addCategoryTile: { paddingHorizontal: 12, minHeight: 44, flexDirection: "row", borderRadius: 14, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", gap: 6 },
-  addCategoryActive: { borderColor: C.accent, backgroundColor: C.card2 },
-  addCategoryText: { color: C.muted, fontSize: 11, fontWeight: "600" },
-  addCategoryTextActive: { color: C.accent, fontWeight: "700" },
-  addSaveBar: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 7 },
+  optionRow: {
+    minHeight: 52,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderColor: C.line,
+  },
+  optionValue: {
+    color: C.accent,
+    fontSize: 14,
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  optionPanel: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingVertical: 12,
+  },
+  splitPanel: {
+    backgroundColor: C.card,
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    borderRadius: 12,
+  },
+  splitError: { color: C.negative, marginBottom: 8 },
+  shareRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 6,
+  },
+  activityMonth: {
+    color: C.muted,
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 14,
+    marginBottom: 7,
+  },
+  activityDay: { color: C.muted, fontSize: 12, fontVariant: ["tabular-nums"] },
+  activityEnd: { alignItems: "flex-end", maxWidth: "33%" },
+  addSaveBar: {
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    backgroundColor: C.card,
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 7,
+  },
   button: {
     height: 56,
     borderRadius: 15,
@@ -1372,45 +1916,6 @@ const s = StyleSheet.create({
     borderColor: C.accent,
   },
   buttonText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  hero: { borderRadius: 22, padding: 23, minHeight: 220, overflow: "hidden" },
-  heroKicker: {
-    color: "#C6D9CE",
-    fontWeight: "700",
-    letterSpacing: 1.3,
-    fontSize: 10,
-  },
-  heroTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  heroAmount: {
-    color: "#FFFFFF",
-    fontSize: 37,
-    fontWeight: "700",
-    marginTop: 28,
-    letterSpacing: -1.2,
-  },
-  heroCaption: { color: "#C6D9CE", fontSize: 13, marginTop: 4 },
-  heroDivider: {
-    height: 1,
-    backgroundColor: "#FFFFFF55",
-    marginTop: 22,
-    marginBottom: 18,
-  },
-  heroStats: { flexDirection: "row", gap: 22 },
-  heroLabel: {
-    color: "#C6D9CE",
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1,
-  },
-  heroNumber: {
-    color: "#FFFFFF",
-    fontWeight: "700",
-    fontSize: 17,
-    marginTop: 6,
-  },
   sectionRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1419,25 +1924,6 @@ const s = StyleSheet.create({
     marginBottom: 15,
   },
   count: { color: C.muted, fontSize: 13 },
-  groupCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.line,
-    padding: 16,
-    marginBottom: 9,
-    gap: 12,
-  },
-  groupEmoji: {
-    width: 44,
-    height: 44,
-    borderRadius: 13,
-    backgroundColor: C.card2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   cardTitle: { color: C.text, fontSize: 15, fontWeight: "700" },
   cardSub: { color: C.muted, fontSize: 12, marginTop: 4 },
   balance: { color: C.text, fontWeight: "700", fontSize: 14 },
@@ -1458,7 +1944,6 @@ const s = StyleSheet.create({
     lineHeight: 21,
     marginTop: 6,
   },
-  footer: { color: C.muted, textAlign: "center", fontSize: 12, marginTop: 25 },
   syncDot: {
     position: "absolute",
     right: 15,
@@ -1469,59 +1954,6 @@ const s = StyleSheet.create({
     backgroundColor: C.accent,
     justifyContent: "center",
   },
-  groupHero: {
-    borderRadius: 17,
-    padding: 16,
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.line,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 13,
-  },
-  groupHeroIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: C.card2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  groupHeroTitle: {
-    color: C.text,
-    fontSize: 17,
-    fontWeight: "700",
-  },
-  invite: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: C.card2,
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 12,
-    gap: 10,
-  },
-  inviteCode: {
-    color: C.accent,
-    fontWeight: "700",
-    fontSize: 13,
-    letterSpacing: 0.6,
-    flex: 1,
-  },
-  balanceCard: {
-    borderRadius: 20,
-    padding: 23,
-    marginTop: 12,
-    overflow: "hidden",
-  },
-  bigBalance: {
-    color: "#FFFFFF",
-    fontSize: 34,
-    fontWeight: "700",
-    marginTop: 18,
-    letterSpacing: -1,
-  },
-  balanceCaption: { color: "#C6D9CE", fontSize: 13, marginTop: 4 },
   transferCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -1552,13 +1984,6 @@ const s = StyleSheet.create({
     borderRadius: 13,
   },
   quiet: { color: C.muted, fontSize: 14, lineHeight: 22, marginBottom: 8 },
-  formIntro: {
-    color: C.text,
-    fontSize: 24,
-    fontWeight: "700",
-    marginTop: 12,
-    letterSpacing: -0.7,
-  },
   pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginBottom: 23 },
   pill: {
     paddingHorizontal: 14,
@@ -1580,9 +2005,8 @@ const s = StyleSheet.create({
     paddingVertical: 10,
     marginBottom: 16,
   },
-  previewDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent },
   previewText: {
-    color: "#D4B8FF",
+    color: C.accent,
     fontSize: 12,
     lineHeight: 17,
     flex: 1,

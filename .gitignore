@@ -47,3 +47,7 @@ chrome-profile-*/
 .npm-install-cache/
 .expo-cli-home/
 /preview*.png
+
+# Local Supabase link state
+supabase/.temp/
+supabase/.branches/

@@ -1,5 +1,4 @@
--- Run once in the Supabase SQL editor. All money is stored as integer minor units.
-create extension if not exists pgcrypto;
+-- Shared ledger. All money is stored as integer minor units.
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -11,7 +10,7 @@ create table if not exists public.groups (
   name text not null check (char_length(trim(name)) between 1 and 80),
   emoji text not null default '✦',
   currency text not null default 'INR' check (currency ~ '^[A-Z]{3}$'),
-  invite_code text not null unique default upper(encode(gen_random_bytes(8), 'hex')),
+  invite_code text not null unique default upper(replace(gen_random_uuid()::text, '-', '')),
   created_by uuid not null references public.profiles(id),
   created_at timestamptz not null default now()
 );
@@ -67,6 +66,10 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
 for each row execute function public.create_profile_for_new_user();
 
+insert into public.profiles(id, display_name)
+select id, left(coalesce(nullif(trim(raw_user_meta_data->>'display_name'), ''), nullif(split_part(email, '@', 1), ''), 'Friend'), 60)
+from auth.users on conflict (id) do nothing;
+
 create schema if not exists private;
 create or replace function private.my_group_ids() returns setof uuid
 language sql stable security definer set search_path = '' as $$
@@ -83,28 +86,34 @@ alter table public.expenses enable row level security;
 alter table public.expense_shares enable row level security;
 alter table public.settlements enable row level security;
 
+drop policy if exists "read shared profiles" on public.profiles;
 create policy "read shared profiles" on public.profiles for select to authenticated using (
   id = (select auth.uid()) or exists (
     select 1 from public.group_members gm
     where gm.user_id = profiles.id and gm.group_id in (select private.my_group_ids())
   )
 );
+drop policy if exists "update own profile" on public.profiles;
 create policy "update own profile" on public.profiles for update to authenticated
 using (id = (select auth.uid())) with check (id = (select auth.uid()));
+drop policy if exists "read own groups" on public.groups;
 create policy "read own groups" on public.groups for select to authenticated
 using (id in (select private.my_group_ids()));
+drop policy if exists "read group members" on public.group_members;
 create policy "read group members" on public.group_members for select to authenticated
 using (group_id in (select private.my_group_ids()));
+drop policy if exists "read group expenses" on public.expenses;
 create policy "read group expenses" on public.expenses for select to authenticated
 using (group_id in (select private.my_group_ids()));
+drop policy if exists "read group shares" on public.expense_shares;
 create policy "read group shares" on public.expense_shares for select to authenticated
 using (expense_id in (select id from public.expenses));
+drop policy if exists "read group settlements" on public.settlements;
 create policy "read group settlements" on public.settlements for select to authenticated
 using (group_id in (select private.my_group_ids()));
 
 -- Writes are only through validated, atomic RPC functions.
-revoke all on public.profiles, public.groups, public.group_members, public.expenses, public.expense_shares, public.settlements from anon;
-revoke insert, update, delete on public.groups, public.group_members, public.expenses, public.expense_shares, public.settlements from anon, authenticated;
+revoke all on public.profiles, public.groups, public.group_members, public.expenses, public.expense_shares, public.settlements from public, anon, authenticated;
 grant select on public.profiles, public.groups, public.group_members, public.expenses, public.expense_shares, public.settlements to authenticated;
 grant update(display_name) on public.profiles to authenticated;
 
@@ -196,7 +205,33 @@ end $$;
 
 revoke all on function public.create_group(text,text,text), public.join_group(text),
   public.add_expense(uuid,text,text,bigint,uuid,text,jsonb), public.record_settlement(uuid,uuid,uuid,bigint),
-  public.void_expense(uuid), public.void_settlement(uuid) from public;
+  public.void_expense(uuid), public.void_settlement(uuid) from public, anon;
 grant execute on function public.create_group(text,text,text), public.join_group(text),
   public.add_expense(uuid,text,text,bigint,uuid,text,jsonb), public.record_settlement(uuid,uuid,uuid,bigint),
   public.void_expense(uuid), public.void_settlement(uuid) to authenticated;
+
+
+-- SECURITY INVOKER preserves each reader's membership policies. A single statement
+-- gives the client members, expenses and shares from the same database snapshot.
+create or replace function public.ledger_snapshot() returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select jsonb_build_object(
+    'groups', coalesce((select jsonb_agg(jsonb_build_object(
+      'id', g.id, 'name', g.name, 'emoji', g.emoji, 'currency', g.currency, 'inviteCode', g.invite_code,
+      'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.display_name) order by p.display_name, p.id)
+        from public.group_members gm join public.profiles p on p.id = gm.user_id where gm.group_id = g.id)
+    ) order by g.created_at desc, g.id) from public.groups g), '[]'::jsonb),
+    'expenses', coalesce((select jsonb_agg(jsonb_build_object(
+      'id', e.id, 'groupId', e.group_id, 'title', e.title, 'category', e.category, 'amountCents', e.amount_cents,
+      'paidBy', e.paid_by, 'splitMode', e.split_mode, 'createdAt', e.created_at, 'createdBy', e.created_by,
+      'shares', (select jsonb_agg(jsonb_build_object('userId', s.user_id, 'cents', s.amount_cents) order by s.user_id)
+        from public.expense_shares s where s.expense_id = e.id)
+    ) order by e.created_at desc, e.id) from public.expenses e where e.voided_at is null), '[]'::jsonb),
+    'settlements', coalesce((select jsonb_agg(jsonb_build_object(
+      'id', t.id, 'groupId', t.group_id, 'from', t.from_user, 'to', t.to_user,
+      'amountCents', t.amount_cents, 'createdAt', t.created_at, 'createdBy', t.created_by
+    ) order by t.created_at desc, t.id) from public.settlements t where t.voided_at is null), '[]'::jsonb)
+  )
+$$;
+revoke all on function public.ledger_snapshot() from public, anon;
+grant execute on function public.ledger_snapshot() to authenticated;

@@ -13,7 +13,15 @@ export type LedgerSettlement = {
 export type Transfer = { from: string; to: string; cents: number };
 
 export function parseMoney(value: string): number | null {
-  const cleaned = value.trim().replace(/,/g, "");
+  const input = value.trim();
+  if (
+    input.includes(",") &&
+    !/^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(
+      input,
+    )
+  )
+    return null;
+  const cleaned = input.replace(/,/g, "");
   if (!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(cleaned)) return null;
   const [whole, fraction = ""] = cleaned.split(".");
   const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
@@ -29,19 +37,26 @@ export function formatMoney(cents: number, currency = "INR"): string {
 }
 
 function apportion(total: number, weights: number[], ids: string[]): number[] {
-  const sum = weights.reduce((a, b) => a + b, 0);
-  if (sum <= 0 || weights.some((w) => !Number.isFinite(w) || w < 0))
-    throw new Error("Enter valid split values.");
-  const raw = weights.map((w) => (total * w) / sum);
-  const amounts = raw.map(Math.floor);
-  let remainder = total - amounts.reduce((a, b) => a + b, 0);
-  const order = raw
-    .map((value, index) => ({
+  // Each supported weight has at most two decimal places.
+  const units = weights.map((weight) => BigInt(Math.round(weight * 100)));
+  const sum = units.reduce((a, b) => a + b, BigInt(0));
+  if (!sum) throw new Error("Enter valid split values.");
+  const products = units.map((weight) => BigInt(total) * weight);
+  const amounts = products.map((product) => Number(product / sum));
+  const remainder = total - amounts.reduce((a, b) => a + b, 0);
+  const order = products
+    .map((product, index) => ({
       index,
-      fraction: value - amounts[index],
+      fraction: product % sum,
       id: ids[index],
     }))
-    .sort((a, b) => b.fraction - a.fraction || a.id.localeCompare(b.id));
+    .sort((a, b) =>
+      a.fraction === b.fraction
+        ? a.id.localeCompare(b.id)
+        : a.fraction > b.fraction
+          ? -1
+          : 1,
+    );
   for (let i = 0; i < remainder; i++) amounts[order[i].index]++;
   return amounts;
 }
@@ -100,10 +115,8 @@ export function calculateShares(
   ) {
     throw new Error("Percentages must add up to 100%.");
   }
-  return ids.map((userId, i) => ({
-    userId,
-    cents: apportion(total, weights, ids)[i],
-  }));
+  const amounts = apportion(total, weights, ids);
+  return ids.map((userId, i) => ({ userId, cents: amounts[i] }));
 }
 
 export function balances(
@@ -140,14 +153,15 @@ export function balances(
 }
 
 export function simplifyDebts(net: Record<string, number>): Transfer[] {
+  // Keep the matching order fixed so a partial payment reduces its existing transfer.
   const debtors = Object.entries(net)
     .filter(([, cents]) => cents < 0)
     .map(([id, cents]) => ({ id, cents: -cents }))
-    .sort((a, b) => b.cents - a.cents);
+    .sort((a, b) => a.id.localeCompare(b.id));
   const creditors = Object.entries(net)
     .filter(([, cents]) => cents > 0)
     .map(([id, cents]) => ({ id, cents }))
-    .sort((a, b) => b.cents - a.cents);
+    .sort((a, b) => a.id.localeCompare(b.id));
   const transfers: Transfer[] = [];
   let i = 0,
     j = 0;
@@ -160,4 +174,12 @@ export function simplifyDebts(net: Record<string, number>): Transfer[] {
     if (creditors[j].cents === 0) j++;
   }
   return transfers;
+}
+
+export function settlementPlan(net: Record<string, number>, userId: string) {
+  const transfers = simplifyDebts(net);
+  return {
+    outgoing: transfers.filter((transfer) => transfer.from === userId),
+    incoming: transfers.filter((transfer) => transfer.to === userId),
+  };
 }
