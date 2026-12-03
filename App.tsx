@@ -1,3 +1,6 @@
+import { useTheme, themedStyles } from "./src/appearance";
+import { OrbitBackdrop, OrbitMark, GroupEmblem } from "./src/OrbitArt";
+import { AuthScreen } from "./src/AuthScreen";
 import React, {
   createContext,
   useContext,
@@ -11,6 +14,7 @@ import {
   ActivityIndicator,
   AppState as DeviceState,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +26,8 @@ import {
 } from "react-native";
 import Animated, {
   FadeInDown,
+  ReduceMotion,
+  withTiming,
   useAnimatedStyle,
   useSharedValue,
   useReducedMotion,
@@ -75,8 +81,8 @@ import {
   type DashboardActions,
 } from "./src/dashboard";
 
-import { palette } from "./src/theme";
-import { postcardSerif } from "./src/postcard";
+import { PostcardScenery } from "./src/postcard";
+import { MotionReveal, PaymentRing, ShareMeter } from "./src/expenseMotion";
 import {
   addLocalMember,
   addExpense,
@@ -101,18 +107,6 @@ import {
   SplitMode,
 } from "./src/money";
 
-const C = {
-  bg: palette.canvas,
-  card: palette.surface,
-  card2: palette.surfaceMuted,
-  accent: palette.purple,
-  negative: palette.red,
-  positive: palette.green,
-  text: palette.ink,
-  muted: palette.muted,
-  line: palette.line,
-  navy: palette.heroEnd,
-};
 const categories = [
   "Food",
   "Travel",
@@ -259,6 +253,9 @@ function Button({
   secondary?: boolean;
   disabled?: boolean;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   return (
     <Tap
       onPress={onPress}
@@ -270,10 +267,10 @@ function Button({
           <Icon
             name={icon}
             size={19}
-            color={secondary ? C.accent : "#FFFFFF"}
+            color={secondary ? palette.accent : palette.onAccent}
           />
         )}
-        <Text style={[s.buttonText, secondary && { color: C.accent }]}>
+        <Text style={[s.buttonText, secondary && { color: palette.accent }]}>
           {title}
         </Text>
       </View>
@@ -295,6 +292,9 @@ function Field({
   keyboardType?: any;
   secure?: boolean;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   return (
     <View style={{ marginBottom: 18 }}>
       <Text style={s.label}>{label}</Text>
@@ -303,14 +303,14 @@ function Field({
         onChangeText={onChange}
         placeholder={placeholder}
         accessibilityLabel={label}
-        placeholderTextColor={C.muted}
+        placeholderTextColor={palette.muted}
         keyboardType={keyboardType}
         secureTextEntry={secure}
         autoCapitalize={
           secure || keyboardType === "email-address" ? "none" : "sentences"
         }
         style={s.input}
-        selectionColor={C.accent}
+        selectionColor={palette.accent}
       />
     </View>
   );
@@ -324,9 +324,14 @@ function Pill({
   active: boolean;
   onPress: () => void;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   return (
     <Tap onPress={onPress} style={[s.pill, active && s.pillActive]}>
-      <Text style={[s.pillText, active && { color: "#FFFFFF" }]}>{title}</Text>
+      <Text style={[s.pillText, active && { color: palette.onAccent }]}>
+        {title}
+      </Text>
     </Tap>
   );
 }
@@ -341,131 +346,38 @@ function Header({
   back?: () => void;
   right?: React.ReactNode;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   return (
-    <View style={s.header}>
-      <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-        {back && (
-          <Tap
-            label="Go back"
-            onPress={back}
-            style={{ marginRight: 14, padding: 6 }}
-          >
-            <Icon name="arrow-back" size={23} color={C.text} />
-          </Tap>
-        )}
-        <View style={{ flex: 1 }}>
-          {eyebrow && <Text style={s.eyebrow}>{eyebrow}</Text>}
-          <Text style={s.headerTitle} numberOfLines={1}>
-            {title}
-          </Text>
-        </View>
+    <>
+      <View style={s.detailBrand}>
+        <OrbitMark />
+        <Text style={s.detailBrandName}>Orbit Split</Text>
       </View>
-      {right}
-    </View>
-  );
-}
-function AuthScreen() {
-  const [name, setName] = useState(""),
-    [email, setEmail] = useState(""),
-    [password, setPassword] = useState("");
-  const [signup, setSignup] = useState(false),
-    [busy, setBusy] = useState(false);
-  async function submit() {
-    if (!email.trim() || password.length < 6 || (signup && !name.trim()))
-      return Alert.alert(
-        "Check your details",
-        "Enter your email and a password with at least 6 characters. Include your name when creating an account.",
-      );
-    setBusy(true);
-    try {
-      const result = signup
-        ? await supabase!.auth.signUp({
-            email: email.trim(),
-            password,
-            options: { data: { display_name: name.trim() } },
-          })
-        : await supabase!.auth.signInWithPassword({
-            email: email.trim(),
-            password,
-          });
-      if (result.error) throw result.error;
-      if (signup && !result.data.session)
-        Alert.alert(
-          "Check your email",
-          "Confirm your email address, then sign in.",
-        );
-    } catch (e: any) {
-      Alert.alert("Could not continue", e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <SafeAreaView style={s.root}>
-      <StatusBar style="dark" />
-      <ScrollView
-        contentContainerStyle={s.authScroll}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={s.brand}>
-          <Icon name="git-compare-outline" size={30} color="#FFFFFF" />
-        </View>
-        <Text style={s.eyebrow}>ORBIT SPLIT</Text>
-        <Text style={s.authTitle}>
-          {signup ? "Create your account" : "Welcome back"}
-        </Text>
-        <Text style={s.subtitle}>
-          Sign in to share expenses and balances with your group.
-        </Text>
-        <View style={s.authCard}>
-          {signup && (
-            <Field
-              label="YOUR NAME"
-              value={name}
-              onChange={setName}
-              placeholder="What should friends call you?"
-            />
+      <View style={s.header}>
+        <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+          {back && (
+            <Tap label="Go back" onPress={back} style={s.backButton}>
+              <Icon name="arrow-back" size={23} color={palette.ink} />
+            </Tap>
           )}
-          <Field
-            label="EMAIL"
-            value={email}
-            onChange={setEmail}
-            placeholder="you@example.com"
-            keyboardType="email-address"
-          />
-          <Field
-            label="PASSWORD"
-            value={password}
-            onChange={setPassword}
-            placeholder="At least 6 characters"
-            secure
-          />
-          <Button
-            title={
-              busy ? "One moment..." : signup ? "Create account" : "Sign in"
-            }
-            onPress={submit}
-            disabled={busy}
-            icon="arrow-forward"
-          />
-          <Tap
-            onPress={() => setSignup(!signup)}
-            style={{ marginTop: 22, alignItems: "center" }}
-          >
-            <Text style={{ color: C.accent, fontWeight: "700" }}>
-              {signup
-                ? "Already have an account? Sign in"
-                : "New here? Create an account"}
+          <View style={{ flex: 1 }}>
+            {eyebrow && <Text style={s.eyebrow}>{eyebrow}</Text>}
+            <Text style={s.headerTitle} numberOfLines={1}>
+              {title}
             </Text>
-          </Tap>
+          </View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+        {right}
+      </View>
+    </>
   );
 }
 type AppState = {
   session: Session | null;
   authReady: boolean;
+  hasSnapshot: boolean;
   data: Snapshot;
   loading: boolean;
   go: (screen: Screen, id?: string) => void;
@@ -489,6 +401,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settlements: [],
   });
   const [loading, setLoading] = useState(false);
+  const [hasSnapshot, setHasSnapshot] = useState(false);
   const writing = useRef(false);
   const revision = useRef(0);
   const activeUser = useRef(session?.user.id);
@@ -501,6 +414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           revision.current++;
           pending.current = false;
           activeUser.current = next?.user.id;
+          setHasSnapshot(false);
           setData({ groups: [], expenses: [], settlements: [] });
           setLoading(false);
         }
@@ -517,7 +431,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!quiet) setLoading(true);
     try {
       const next = await loadSnapshot();
-      if (version === revision.current) setData(next);
+      if (version === revision.current) {
+        setData(next);
+        setHasSnapshot(true);
+      }
     } catch (error) {
       if (!quiet && version === revision.current)
         Alert.alert(
@@ -574,7 +491,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }
   return (
     <AppContext.Provider
-      value={{ session, authReady, data, loading, go, refresh, action }}
+      value={{
+        session,
+        authReady,
+        hasSnapshot,
+        data,
+        loading,
+        go,
+        refresh,
+        action,
+      }}
     >
       {children}
       <NoticeHost />
@@ -582,25 +508,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 }
 function Gate() {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   const { authReady, session } = useApp();
   if (!authReady)
     return (
       <SafeAreaView style={s.root}>
-        <ActivityIndicator color={C.accent} style={{ flex: 1 }} />
+        <ActivityIndicator color={palette.accent} style={{ flex: 1 }} />
       </SafeAreaView>
     );
   if (!session) return <AuthScreen />;
   return null;
 }
 function Frame({ children }: { children: React.ReactNode }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   const { loading } = useApp();
   return (
     <SafeAreaView style={s.root}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
+      <OrbitBackdrop />
       <View style={{ flex: 1 }}>{children}</View>
       {loading && (
         <View style={s.syncDot}>
-          <ActivityIndicator color={C.bg} size="small" />
+          <ActivityIndicator color={palette.canvas} size="small" />
         </View>
       )}
     </SafeAreaView>
@@ -634,11 +567,12 @@ function accountAction() {
       );
 }
 export function HomeRoute() {
-  const { data, session, authReady, go } = useApp();
+  const { data, session, authReady, hasSnapshot, go } = useApp();
   if (!authReady || !session) return <Gate />;
   return (
     <Frame>
       <DashboardHome
+        ready={hasSnapshot}
         data={data}
         userId={session.user.id}
         actions={dashboardActions(go, data)}
@@ -676,6 +610,8 @@ export function InsightsRoute() {
   );
 }
 export function GroupsRoute() {
+  const s = useStyles();
+
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { data, session, authReady, go } = useApp();
   if (!authReady || !session) return <Gate />;
@@ -749,6 +685,8 @@ function useRouteGroup() {
   return { ...app, group: app.data.groups.find((g) => g.id === id) };
 }
 function MissingGroup() {
+  const s = useStyles();
+
   return (
     <Frame>
       <View style={{ padding: 24 }}>
@@ -823,6 +761,96 @@ export function MemberRoute() {
     <MissingGroup />
   );
 }
+function InvitePostcard({ group, close }: { group: Group; close: () => void }) {
+  const s = useStyles();
+
+  const [opened, setOpened] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const lift = useSharedValue(0);
+  const postcardMotion = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: -67 * lift.get() },
+      { rotate: `${-5 + 5 * lift.get()}deg` },
+    ],
+  }));
+  function reveal() {
+    setOpened(true);
+    lift.set(
+      withTiming(1, { duration: 390, reduceMotion: ReduceMotion.System }),
+    );
+  }
+  async function copy() {
+    try {
+      setCopied(await Clipboard.setStringAsync(group.inviteCode));
+    } catch {
+      setCopied(false);
+    }
+  }
+  async function share() {
+    await NativeShare.share({
+      message: `Join my ${group.name} group on Orbit Split. Invite code: ${group.inviteCode}`,
+    }).catch(() => {});
+  }
+  return (
+    <Modal transparent animationType="none" onRequestClose={close}>
+      <View style={s.inviteBackdrop}>
+        <MotionReveal style={s.inviteSheet}>
+          <ScrollView contentContainerStyle={s.inviteContent}>
+            <View accessibilityViewIsModal>
+              <Text accessibilityRole="header" style={s.sectionTitle}>
+                Invite friends
+              </Text>
+              <View
+                style={s.envelopeScene}
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
+              >
+                <View style={s.envelopeBack} />
+                <Animated.View style={[s.inviteCard, postcardMotion]}>
+                  <PostcardScenery />
+                  <Text numberOfLines={2} style={s.inviteCardTitle}>
+                    {group.name}
+                  </Text>
+                </Animated.View>
+                <View style={s.envelopeFront} />
+              </View>
+              {opened ? (
+                <MotionReveal style={s.inviteActions}>
+                  <Text selectable style={s.inviteCode}>
+                    {group.inviteCode}
+                  </Text>
+                  <Button
+                    title={copied ? "Invite code copied" : "Copy invite code"}
+                    icon="copy-outline"
+                    onPress={copy}
+                  />
+                  {Platform.OS !== "web" && (
+                    <Button
+                      title="Share invite"
+                      icon="share-outline"
+                      secondary
+                      onPress={share}
+                    />
+                  )}
+                </MotionReveal>
+              ) : (
+                <Button
+                  title="Open invite"
+                  icon="arrow-forward"
+                  onPress={reveal}
+                />
+              )}
+              <View style={{ marginTop: 8 }}>
+                <Button title="Close" secondary onPress={close} />
+              </View>
+            </View>
+          </ScrollView>
+        </MotionReveal>
+      </View>
+    </Modal>
+  );
+}
+
 function GroupDetail({
   group,
   data,
@@ -838,7 +866,11 @@ function GroupDetail({
   refresh: () => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   const [showBalances, setShowBalances] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const expenses = data.expenses.filter((e) => e.groupId === group.id),
     settlements = data.settlements.filter((t) => t.groupId === group.id);
   const net = balances(
@@ -851,27 +883,6 @@ function GroupDetail({
     id === userId
       ? "You"
       : group.members.find((m) => m.id === id)?.name || "Friend";
-  async function invite() {
-    if (!configured) {
-      Alert.alert(
-        "Local preview",
-        "Invite codes work after you connect a shared Supabase project.",
-      );
-      return;
-    }
-    try {
-      if (Platform.OS === "web") {
-        await Clipboard.setStringAsync(group.inviteCode);
-        Alert.alert("Invite code copied", group.inviteCode);
-      } else {
-        await NativeShare.share({
-          message: `Join my ${group.name} group on Orbit Split. Invite code: ${group.inviteCode}`,
-        });
-      }
-    } catch {
-      Alert.alert("Group invite code", group.inviteCode);
-    }
-  }
   const activity = [
     ...expenses.map((e) => ({ ...e, kind: "expense" as const })),
     ...settlements.map((t) => ({ ...t, kind: "settlement" as const })),
@@ -932,6 +943,9 @@ function GroupDetail({
       />
       <Reveal>
         <View style={s.groupBalance}>
+          <View pointerEvents="none" style={s.balanceArt}>
+            <GroupEmblem />
+          </View>
           <Text style={s.coverLabel}>
             {(net[userId] || 0) > 0
               ? "YOU ARE OWED"
@@ -966,13 +980,18 @@ function GroupDetail({
       </View>
       <Tap
         style={s.optionRow}
-        onPress={configured ? invite : () => go("member", group.id)}
+        onPress={() =>
+          configured ? setInviteOpen(true) : go("member", group.id)
+        }
       >
         <Text style={s.cardTitle}>
           {configured ? "Invite friends" : "Add a friend"}
         </Text>
-        <Icon name="person-add-outline" size={20} color={C.accent} />
+        <Icon name="person-add-outline" size={20} color={palette.accent} />
       </Tap>
+      {inviteOpen && (
+        <InvitePostcard group={group} close={() => setInviteOpen(false)} />
+      )}
       <Tap style={s.optionRow} onPress={() => setShowBalances((open) => !open)}>
         <Text style={s.cardTitle}>
           {showBalances ? "Hide balances" : "View balances"}
@@ -989,7 +1008,7 @@ function GroupDetail({
                 <Icon
                   name="arrow-forward-circle-outline"
                   size={24}
-                  color={C.accent}
+                  color={palette.accent}
                 />
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <Text style={s.cardTitle}>
@@ -1070,7 +1089,7 @@ function GroupDetail({
                         : "checkmark-done-outline"
                     }
                     size={19}
-                    color={C.accent}
+                    color={palette.accent}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -1102,7 +1121,7 @@ function GroupDetail({
                       <Text
                         style={[
                           s.balance,
-                          { color: change > 0 ? C.positive : C.negative },
+                          { color: change > 0 ? palette.green : palette.red },
                         ]}
                       >
                         {formatMoney(Math.abs(change), group.currency)}
@@ -1133,6 +1152,8 @@ function CreateGroup({
   go: (s: Screen, id?: string) => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const s = useStyles();
+
   const [name, setName] = useState(""),
     [emoji, setEmoji] = useState("✈️"),
     [currency, setCurrency] = useState("INR");
@@ -1195,12 +1216,15 @@ function JoinGroup({
   go: (s: Screen, id?: string) => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   const [code, setCode] = useState("");
   return (
     <ScrollView contentContainerStyle={s.page}>
       <Header title="Join a group" eyebrow="GROUPS" back={() => go("home")} />
       <View style={s.empty}>
-        <Icon name="ticket-outline" size={50} color={C.accent} />
+        <Icon name="ticket-outline" size={50} color={palette.accent} />
         <Text style={s.emptyTitle}>Enter an invite code</Text>
         <Text style={s.emptyBody}>
           Ask a friend to share their invite code, then add it here.
@@ -1235,6 +1259,8 @@ function AddMember({
   go: (s: Screen, id?: string) => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const s = useStyles();
+
   const [name, setName] = useState("");
   return (
     <KeyboardAvoidingView
@@ -1281,6 +1307,9 @@ function AddExpense({
   go: (s: Screen, id?: string) => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const { palette } = useTheme();
+  const s = useStyles();
+
   const [title, setTitle] = useState(""),
     [amount, setAmount] = useState(""),
     [category, setCategory] = useState("Food"),
@@ -1379,7 +1408,7 @@ function AddExpense({
                 value={amount}
                 onChangeText={setAmount}
                 placeholder="0.00"
-                placeholderTextColor={C.muted}
+                placeholderTextColor={palette.muted}
                 keyboardType="decimal-pad"
                 style={s.amountInput}
                 accessibilityLabel={`Amount in ${group.currency}`}
@@ -1465,13 +1494,20 @@ function AddExpense({
                     />
                   ))}
                 {!!splitError && <Text style={s.splitError}>{splitError}</Text>}
-                {preview?.map((share) => (
-                  <View key={share.userId} style={s.shareRow}>
-                    <Text style={s.cardSub}>{memberName(share.userId)}</Text>
-                    <Text style={s.cardTitle}>
-                      {formatMoney(share.cents, group.currency)}
-                    </Text>
-                  </View>
+                {preview?.map((share, index) => (
+                  <MotionReveal
+                    key={share.userId}
+                    delay={Math.min(index, 4) * 45}
+                    style={s.shareLine}
+                  >
+                    <View style={s.shareRow}>
+                      <Text style={s.cardSub}>{memberName(share.userId)}</Text>
+                      <Text style={s.cardTitle}>
+                        {formatMoney(share.cents, group.currency)}
+                      </Text>
+                    </View>
+                    <ShareMeter fraction={share.cents / (cents || 1)} />
+                  </MotionReveal>
                 ))}
               </View>
             )}
@@ -1537,6 +1573,8 @@ function Settle({
   go: (s: Screen, id?: string) => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
+  const s = useStyles();
+
   const net = balances(
     group.members.map((m) => m.id),
     data.expenses.filter((e) => e.groupId === group.id),
@@ -1663,12 +1701,22 @@ function Settle({
             ))}
         </View>
         {to && (
-          <View style={s.optionRow}>
-            <Text style={s.cardTitle}>Paying {name(to)}</Text>
-            {suggestion && (
-              <Text style={s.balance}>
-                {formatMoney(suggestion.cents, group.currency)} due
+          <View style={suggestion ? s.settleSummary : s.optionRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={suggestion ? s.coverLabel : s.cardTitle}>
+                Paying {name(to)}
               </Text>
+              {suggestion && (
+                <Text style={s.settleDue}>
+                  {formatMoney(suggestion.cents, group.currency)} due
+                </Text>
+              )}
+            </View>
+            {suggestion && (
+              <PaymentRing
+                key={to}
+                fraction={Math.min(1, (paymentCents ?? 0) / suggestion.cents)}
+              />
             )}
           </View>
         )}
@@ -1697,319 +1745,461 @@ function Settle({
     </KeyboardAvoidingView>
   );
 }
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg },
-  groupBalance: {
-    padding: 20,
-    borderRadius: 17,
-    backgroundColor: palette.heroStart,
-  },
-  coverLabel: {
-    color: "#DEDAEC",
-    fontSize: 11,
-    letterSpacing: 1.4,
-    fontWeight: "700",
-  },
-  coverFigure: {
-    color: "white",
-    fontFamily: postcardSerif,
-    fontVariant: ["tabular-nums"],
-    fontSize: 41,
-    marginTop: 5,
-  },
-  editor: {
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
-    paddingHorizontal: 20,
-  },
-  amountCard: {
-    backgroundColor: C.card,
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 22,
-    borderWidth: 1,
-    borderColor: C.line,
-  },
-  amountLine: { flexDirection: "row", gap: 8, alignItems: "center" },
-  amountUnit: { fontFamily: postcardSerif, fontSize: 30, color: C.accent },
-  amountInput: {
-    flex: 1,
-    color: C.text,
-    fontFamily: postcardSerif,
-    fontSize: 38,
-    paddingVertical: 2,
-  },
-  optionsCard: {
-    paddingHorizontal: 15,
-    paddingBottom: 2,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 16,
-    backgroundColor: C.card,
-  },
-  personalShare: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    padding: 16,
-    marginTop: 14,
-    borderRadius: 14,
-    backgroundColor: palette.pale,
-  },
-  page: {
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
-    paddingHorizontal: 20,
-    paddingBottom: 54,
-  },
-  authScroll: {
-    width: "100%",
-    maxWidth: 500,
-    alignSelf: "center",
-    padding: 26,
-    flexGrow: 1,
-    justifyContent: "center",
-  },
-  header: {
-    paddingTop: 16,
-    paddingBottom: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  headerTitle: {
-    color: C.text,
-    fontSize: 31,
-    fontFamily: postcardSerif,
-    letterSpacing: -0.7,
-  },
-  eyebrow: {
-    color: C.muted,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    marginBottom: 7,
-  },
-  brand: {
-    width: 62,
-    height: 62,
-    borderRadius: 17,
-    backgroundColor: C.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 27,
-  },
-  authTitle: {
-    color: C.text,
-    fontSize: 38,
-    fontWeight: "700",
-    letterSpacing: -1.5,
-    lineHeight: 45,
-  },
-  subtitle: {
-    color: C.muted,
-    fontSize: 16,
-    lineHeight: 24,
-    marginTop: 12,
-    marginBottom: 28,
-  },
-  authCard: {
-    backgroundColor: C.card,
-    borderRadius: 22,
-    padding: 22,
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: C.line,
-  },
-  sectionTitle: {
-    color: C.text,
-    fontSize: 19,
-    fontWeight: "700",
-    letterSpacing: -0.4,
-  },
-  label: {
-    color: C.muted,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: 9,
-  },
-  input: {
-    backgroundColor: C.card2,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 13,
-    paddingHorizontal: 16,
-    height: 54,
-    color: C.text,
-    fontSize: 16,
-  },
-  optionRow: {
-    minHeight: 52,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderColor: C.line,
-  },
-  optionValue: {
-    color: C.accent,
-    fontSize: 14,
-    flexShrink: 1,
-    textAlign: "right",
-  },
-  optionPanel: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    paddingVertical: 12,
-  },
-  splitPanel: {
-    backgroundColor: C.card,
-    paddingHorizontal: 12,
-    paddingBottom: 10,
-    borderRadius: 12,
-  },
-  splitError: { color: C.negative, marginBottom: 8 },
-  shareRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 12,
-    paddingVertical: 6,
-  },
-  activityMonth: {
-    color: C.muted,
-    fontSize: 13,
-    fontWeight: "700",
-    marginTop: 14,
-    marginBottom: 7,
-  },
-  activityDay: { color: C.muted, fontSize: 12, fontVariant: ["tabular-nums"] },
-  activityEnd: { alignItems: "flex-end", maxWidth: "33%" },
-  addSaveBar: {
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
-    backgroundColor: C.card,
-    borderTopWidth: 1,
-    borderTopColor: C.line,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 7,
-  },
-  button: {
-    height: 56,
-    borderRadius: 15,
-    backgroundColor: palette.purpleDeep,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
-    paddingHorizontal: 13,
-  },
-  buttonSecondary: {
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.accent,
-  },
-  buttonText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  sectionRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 29,
-    marginBottom: 15,
-  },
-  count: { color: C.muted, fontSize: 13 },
-  cardTitle: { color: C.text, fontSize: 15, fontWeight: "700" },
-  cardSub: { color: C.muted, fontSize: 12, marginTop: 4 },
-  balance: { color: C.text, fontWeight: "700", fontSize: 14 },
-  empty: {
-    alignItems: "center",
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 16,
-    padding: 28,
-    marginVertical: 14,
-  },
-  emptyTitle: { color: C.text, fontSize: 20, fontWeight: "800", marginTop: 14 },
-  emptyBody: {
-    color: C.muted,
-    fontSize: 14,
-    textAlign: "center",
-    lineHeight: 21,
-    marginTop: 6,
-  },
-  syncDot: {
-    position: "absolute",
-    right: 15,
-    bottom: 15,
-    width: 27,
-    height: 27,
-    borderRadius: 14,
-    backgroundColor: C.accent,
-    justifyContent: "center",
-  },
-  transferCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 9,
-  },
-  activityCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: C.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.line,
-    padding: 14,
-    marginBottom: 9,
-    gap: 11,
-  },
-  activityIcon: {
-    width: 42,
-    height: 42,
-    backgroundColor: C.card2,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 13,
-  },
-  quiet: { color: C.muted, fontSize: 14, lineHeight: 22, marginBottom: 8 },
-  pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginBottom: 23 },
-  pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.card,
-  },
-  pillActive: { backgroundColor: palette.purpleDeep, borderColor: C.accent },
-  pillText: { color: C.text, fontSize: 13, fontWeight: "600" },
-  preview: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: C.card2,
-    borderRadius: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    marginBottom: 16,
-  },
-  previewText: {
-    color: C.accent,
-    fontSize: 12,
-    lineHeight: 17,
-    flex: 1,
-    fontWeight: "600",
-  },
-});
+const useStyles = themedStyles((palette) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: palette.canvas },
+    settleSummary: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      padding: 16,
+      marginBottom: 14,
+      borderRadius: 15,
+      backgroundColor: palette.heroStart,
+    },
+    settleDue: {
+      color: "white",
+      fontSize: 26,
+      fontWeight: "700",
+      marginTop: 5,
+    },
+    inviteBackdrop: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 18,
+      backgroundColor: "#18122899",
+    },
+    inviteSheet: {
+      width: "100%",
+      maxWidth: 410,
+      maxHeight: "88%",
+      backgroundColor: palette.canvas,
+      borderRadius: 22,
+    },
+    inviteContent: { padding: 18 },
+    inviteActions: { gap: 8 },
+    inviteCode: {
+      textAlign: "center",
+      color: palette.ink,
+      fontSize: 19,
+      fontWeight: "700",
+      letterSpacing: 2,
+      paddingVertical: 5,
+    },
+    envelopeScene: {
+      height: 200,
+      marginTop: 10,
+      marginBottom: 14,
+      borderRadius: 15,
+      backgroundColor: palette.heroStart,
+      overflow: "hidden",
+    },
+    envelopeBack: {
+      position: "absolute",
+      bottom: 14,
+      left: "8%",
+      right: "8%",
+      height: 90,
+      borderRadius: 10,
+      backgroundColor: palette.ridge,
+    },
+    envelopeFront: {
+      position: "absolute",
+      bottom: 14,
+      left: "8%",
+      right: "8%",
+      height: 52,
+      borderRadius: 10,
+      backgroundColor: palette.ridge,
+      borderTopWidth: 2,
+      borderTopColor: palette.horizon,
+    },
+    inviteCard: {
+      position: "absolute",
+      bottom: 26,
+      left: "12%",
+      right: "12%",
+      height: 94,
+      justifyContent: "center",
+      paddingHorizontal: 16,
+      borderRadius: 10,
+      overflow: "hidden",
+      backgroundColor: palette.heroMiddle,
+    },
+    inviteCardTitle: {
+      color: palette.ink,
+      fontWeight: "700",
+      fontSize: 27,
+      textShadowColor: palette.heroStart,
+      textShadowRadius: 4,
+      textShadowOffset: { width: 0, height: 1 },
+    },
+    shareLine: { marginBottom: 7 },
+
+    balanceArt: {
+      position: "absolute",
+      right: 8,
+      top: 5,
+      bottom: 5,
+      width: "32%",
+      opacity: 0.6,
+    },
+    groupBalance: {
+      borderWidth: 1,
+      borderColor: palette.line,
+      overflow: "hidden",
+      padding: 20,
+      borderRadius: 17,
+      backgroundColor: palette.heroStart,
+    },
+    coverLabel: {
+      color: palette.muted,
+      fontSize: 11,
+      letterSpacing: 1.4,
+      fontWeight: "700",
+    },
+    coverFigure: {
+      color: "white",
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+      fontSize: 41,
+      marginTop: 5,
+    },
+    editor: {
+      width: "100%",
+      maxWidth: 560,
+      alignSelf: "center",
+      paddingHorizontal: 20,
+    },
+    amountCard: {
+      backgroundColor: palette.surface,
+      borderRadius: 16,
+      padding: 18,
+      marginBottom: 22,
+      borderWidth: 1,
+      borderColor: palette.line,
+    },
+    amountLine: { flexDirection: "row", gap: 8, alignItems: "center" },
+    amountUnit: { fontWeight: "700", fontSize: 30, color: palette.accent },
+    amountInput: {
+      flex: 1,
+      color: palette.ink,
+      fontWeight: "700",
+      fontSize: 38,
+      paddingVertical: 2,
+    },
+    optionsCard: {
+      paddingHorizontal: 15,
+      paddingBottom: 2,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: 16,
+      backgroundColor: palette.surface,
+    },
+    personalShare: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      padding: 16,
+      marginTop: 14,
+      borderRadius: 14,
+      backgroundColor: palette.pale,
+    },
+    page: {
+      width: "100%",
+      maxWidth: 560,
+      alignSelf: "center",
+      paddingHorizontal: 20,
+      paddingBottom: 54,
+    },
+    authScroll: {
+      width: "100%",
+      maxWidth: 500,
+      alignSelf: "center",
+      padding: 26,
+      flexGrow: 1,
+      justifyContent: "center",
+    },
+    detailBrand: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingTop: 18,
+    },
+    detailBrandName: { fontSize: 18, fontWeight: "700", color: palette.ink },
+    backButton: {
+      width: 42,
+      height: 42,
+      marginRight: 12,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.surface,
+      borderColor: palette.line,
+      borderWidth: 1,
+    },
+    header: {
+      paddingTop: 16,
+      paddingBottom: 22,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    headerTitle: {
+      color: palette.ink,
+      fontSize: 31,
+      fontWeight: "700",
+      letterSpacing: -0.7,
+    },
+    eyebrow: {
+      color: palette.muted,
+      fontSize: 10,
+      fontWeight: "700",
+      letterSpacing: 1.5,
+      marginBottom: 7,
+    },
+    brand: {
+      width: 62,
+      height: 62,
+      borderRadius: 17,
+      backgroundColor: palette.accent,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 27,
+    },
+    authTitle: {
+      color: palette.ink,
+      fontSize: 38,
+      fontWeight: "700",
+      letterSpacing: -1.5,
+      lineHeight: 45,
+    },
+    subtitle: {
+      color: palette.muted,
+      fontSize: 16,
+      lineHeight: 24,
+      marginTop: 12,
+      marginBottom: 28,
+    },
+    authCard: {
+      backgroundColor: palette.surface,
+      borderRadius: 22,
+      padding: 22,
+      marginTop: 14,
+      borderWidth: 1,
+      borderColor: palette.line,
+    },
+    sectionTitle: {
+      color: palette.ink,
+      fontSize: 19,
+      fontWeight: "700",
+      letterSpacing: -0.4,
+    },
+    label: {
+      color: palette.muted,
+      fontSize: 11,
+      fontWeight: "700",
+      letterSpacing: 1,
+      marginBottom: 9,
+    },
+    input: {
+      backgroundColor: palette.surfaceMuted,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: 13,
+      paddingHorizontal: 16,
+      height: 54,
+      color: palette.ink,
+      fontSize: 16,
+    },
+    optionRow: {
+      minHeight: 52,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+      borderColor: palette.line,
+    },
+    optionValue: {
+      color: palette.accent,
+      fontSize: 14,
+      flexShrink: 1,
+      textAlign: "right",
+    },
+    optionPanel: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      paddingVertical: 12,
+    },
+    splitPanel: {
+      backgroundColor: palette.surface,
+      paddingHorizontal: 12,
+      paddingBottom: 10,
+      borderRadius: 12,
+    },
+    splitError: { color: palette.red, marginBottom: 8 },
+    shareRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      gap: 12,
+      paddingVertical: 6,
+    },
+    activityMonth: {
+      color: palette.muted,
+      fontSize: 13,
+      fontWeight: "700",
+      marginTop: 14,
+      marginBottom: 7,
+    },
+    activityDay: {
+      color: palette.muted,
+      fontSize: 12,
+      fontVariant: ["tabular-nums"],
+    },
+    activityEnd: { alignItems: "flex-end", maxWidth: "33%" },
+    addSaveBar: {
+      width: "100%",
+      maxWidth: 560,
+      alignSelf: "center",
+      backgroundColor: palette.surface,
+      borderTopWidth: 1,
+      borderTopColor: palette.line,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 7,
+    },
+    button: {
+      height: 56,
+      borderRadius: 15,
+      backgroundColor: palette.primary,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 9,
+      paddingHorizontal: 13,
+    },
+    buttonSecondary: {
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.accent,
+    },
+    buttonText: { color: palette.onAccent, fontSize: 15, fontWeight: "700" },
+    sectionRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginTop: 29,
+      marginBottom: 15,
+    },
+    count: { color: palette.muted, fontSize: 13 },
+    cardTitle: { color: palette.ink, fontSize: 15, fontWeight: "700" },
+    cardSub: { color: palette.muted, fontSize: 12, marginTop: 4 },
+    balance: { color: palette.ink, fontWeight: "700", fontSize: 14 },
+    empty: {
+      alignItems: "center",
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: 16,
+      padding: 28,
+      marginVertical: 14,
+    },
+    emptyTitle: {
+      color: palette.ink,
+      fontSize: 20,
+      fontWeight: "800",
+      marginTop: 14,
+    },
+    emptyBody: {
+      color: palette.muted,
+      fontSize: 14,
+      textAlign: "center",
+      lineHeight: 21,
+      marginTop: 6,
+    },
+    syncDot: {
+      position: "absolute",
+      right: 15,
+      bottom: 15,
+      width: 27,
+      height: 27,
+      borderRadius: 14,
+      backgroundColor: palette.accent,
+      justifyContent: "center",
+    },
+    transferCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: palette.line,
+      backgroundColor: palette.surface,
+      borderRadius: 14,
+      padding: 14,
+      marginBottom: 9,
+    },
+    activityCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: palette.surface,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: palette.line,
+      padding: 14,
+      marginBottom: 9,
+      gap: 11,
+    },
+    activityIcon: {
+      width: 42,
+      height: 42,
+      backgroundColor: palette.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 13,
+    },
+    quiet: {
+      color: palette.muted,
+      fontSize: 14,
+      lineHeight: 22,
+      marginBottom: 8,
+    },
+    pillRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 9,
+      marginBottom: 23,
+    },
+    pill: {
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: palette.line,
+      backgroundColor: palette.surface,
+    },
+    pillActive: {
+      backgroundColor: palette.primary,
+      borderColor: palette.accent,
+    },
+    pillText: { color: palette.ink, fontSize: 13, fontWeight: "600" },
+    preview: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      backgroundColor: palette.surfaceMuted,
+      borderRadius: 10,
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+      marginBottom: 16,
+    },
+    previewText: {
+      color: palette.accent,
+      fontSize: 12,
+      lineHeight: 17,
+      flex: 1,
+      fontWeight: "600",
+    },
+  }),
+);

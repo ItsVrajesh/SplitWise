@@ -6,8 +6,8 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "backgroundColor": "#F7F6FA",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#071218",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.vrajesh.orbitsplit"
@@ -21,7 +21,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.vrajesh.orbitsplit",
-      "versionCode": 4
+      "versionCode": 5
     },
     "web": {
       "favicon": "./assets/favicon.png"

@@ -1,24 +1,3 @@
-export const palette = {
-  purple: "#54449A",
-  purpleDeep: "#44347F",
-  ink: "#201F32",
-  muted: "#625F73",
-  line: "#E2DFE9",
-  canvas: "#F7F6FA",
-  surface: "#FFFFFF",
-  surfaceMuted: "#F1EFF5",
-  pale: "#EDE7FA",
-  green: "#196A50",
-  red: "#A33F36",
-  heroStart: "#201C39",
-  heroMiddle: "#3E365F",
-  heroEnd: "#29213F",
-  ridge: "#61517B",
-  horizon: "#A088AF",
-  moon: "#ECD9BA",
-  perforation: "#D0CADB",
-} as const;
-
 export const categoryColors: Record<string, string> = {
   Food: "#986023",
   Travel: "#3D6991",

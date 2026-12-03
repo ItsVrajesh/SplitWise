@@ -1,3 +1,4 @@
+import { useTheme } from "./appearance";
 import React, { useEffect, useState } from "react";
 import {
   Alert as NativeAlert,
@@ -8,7 +9,6 @@ import {
   View,
   type AlertButton,
 } from "react-native";
-import { palette } from "./theme";
 
 type Message = { title: string; detail?: string; buttons?: AlertButton[] };
 let receive: ((message: Message) => void) | undefined;
@@ -19,6 +19,8 @@ export const Alert = {
   },
 };
 export function NoticeHost() {
+  const { palette } = useTheme();
+
   const [message, setMessage] = useState<Message | null>(null);
   useEffect(() => {
     receive = setMessage;
@@ -94,7 +96,7 @@ export function NoticeHost() {
                     color:
                       button.style === "destructive"
                         ? palette.red
-                        : palette.purple,
+                        : palette.accent,
                   }}
                 >
                   {button.text}

@@ -2,3 +2,7 @@ project_id = "orbit-split"
 
 [db.migrations]
 enabled = true
+
+[auth.email.template.recovery]
+subject = "Your Orbit Split password reset code"
+content_path = "./supabase/templates/recovery.html"

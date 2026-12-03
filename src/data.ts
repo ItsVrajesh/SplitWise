@@ -21,8 +21,10 @@ export { LOCAL_USER_ID } from "./local";
 
 const project = Constants.expoConfig?.extra?.supabase;
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL || project?.url;
-const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || project?.publishableKey;
-export const configured = process.env.EXPO_PUBLIC_LOCAL_PREVIEW !== "true" && Boolean(url && key);
+const key =
+  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || project?.publishableKey;
+export const configured =
+  process.env.EXPO_PUBLIC_LOCAL_PREVIEW !== "true" && Boolean(url && key);
 export const supabase = configured
   ? createClient(url!, key!, {
       auth: {
@@ -33,6 +35,18 @@ export const supabase = configured
       },
     })
   : null;
+
+// Recovery must never grant the main navigator an authenticated session.
+export function createRecoveryClient() {
+  return createClient(url!, key!, {
+    auth: {
+      storageKey: "orbit-recovery",
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
 
 if (supabase && Platform.OS !== "web") {
   AppState.addEventListener("change", (state) => {

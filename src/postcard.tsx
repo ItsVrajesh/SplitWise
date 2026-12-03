@@ -1,16 +1,11 @@
+import { useTheme } from "./appearance";
 import React from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
-import { palette } from "./theme";
-
-export const postcardSerif = Platform.select({
-  ios: "Georgia",
-  android: "serif",
-  web: "Georgia, serif",
-  default: "serif",
-});
 
 export function PostcardScenery() {
+  const { palette } = useTheme();
+
   return (
     <View
       pointerEvents="none"
@@ -27,7 +22,7 @@ export function PostcardScenery() {
         <Path d="M136 220L360 52V220Z" fill={palette.ridge} />
         <Path d="M264 220L360 146V220Z" fill={palette.horizon} />
         <Circle cx="283" cy="63" r="38" fill={palette.moon} />
-        <Path d="M0 0H360V220H0Z" fill="#151D42" opacity={0.15} />
+        <Path d="M0 0H360V220H0Z" fill={palette.canvas} opacity={0.15} />
       </Svg>
     </View>
   );
