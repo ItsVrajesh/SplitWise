@@ -1,19 +1,14 @@
+import { SplitAlertSettings } from "./SplitAlerts";
 import { useTheme, themedStyles } from "./appearance";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import Animated, {
-  FadeInDown,
-  FadeInRight,
-  useReducedMotion,
-} from "react-native-reanimated";
 import {
   Activity,
   House,
   Settings,
   Bell,
   QrCode,
-  Check,
   ChevronRight,
   CircleUserRound,
   LayoutGrid,
@@ -34,7 +29,7 @@ import {
   LiveOrbitMark,
   GroupEmblem,
 } from "./OrbitArt";
-import { themes, type ThemeName } from "./appearance";
+import { ThemeStudio, QuickSwitcher } from "./ThemeStudio";
 
 export type DashboardActions = {
   home: () => void;
@@ -101,10 +96,16 @@ function Page({
   const { palette: T } = useTheme();
   const s = useStyles();
 
-  const reduced = useReducedMotion();
+  const [quickOpen, setQuickOpen] = useState(false);
   return (
     <View style={s.page}>
       <OrbitBackdrop />
+      {liveLogo && (
+        <QuickSwitcher
+          visible={quickOpen}
+          onClose={() => setQuickOpen(false)}
+        />
+      )}
       <ScrollView
         contentContainerStyle={s.scroll}
         showsVerticalScrollIndicator={false}
@@ -120,8 +121,8 @@ function Page({
             <Bell size={21} color={T.ink} />
           </Touch>
           <Touch
-            label="Open account settings"
-            onPress={actions.settings}
+            label={liveLogo ? "Open Quick Switcher" : "Open account settings"}
+            onPress={liveLogo ? () => setQuickOpen(true) : actions.settings}
             style={s.headerButton}
           >
             <Settings size={21} color={T.ink} />
@@ -143,15 +144,7 @@ function Page({
                 settings: "Manage your profile and app settings",
               }[tab]}
         </Text>
-        <Animated.View
-          entering={
-            reduced
-              ? undefined
-              : FadeInDown.duration(320).springify().damping(22)
-          }
-        >
-          {children}
-        </Animated.View>
+        {children}
       </ScrollView>
       <View style={s.nav}>
         <View style={s.navInner}>
@@ -241,15 +234,6 @@ function Action({
         <QrCode size={17} color={T.ink} />
       )}
       {!secondary && <Plus size={18} color={T.onAccent} />}
-      {!secondary && (
-        <LinearGradient
-          pointerEvents="none"
-          colors={[T.moon, T.primary, T.horizon]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[StyleSheet.absoluteFill, { zIndex: -1 }]}
-        />
-      )}
       <Text style={[s.actionText, secondary && { color: T.ink }]}>{title}</Text>
     </Touch>
   );
@@ -326,7 +310,7 @@ function GroupRows({
   const s = useStyles();
 
   return (
-    <View style={{ gap: 10 }}>
+    <View style={s.groupList}>
       {groups.length === 0 && (
         <Text style={s.empty}>Create a group to start sharing expenses.</Text>
       )}
@@ -398,7 +382,7 @@ function JournalRows({
 
   const [expandedEntry, setExpandedEntry] = useState<string>();
   return (
-    <View style={{ gap: 6 }}>
+    <View style={s.journalList}>
       {rows.length === 0 && <Text style={s.empty}>No entries here yet.</Text>}
       {rows.map((entry) => {
         const group = data.groups.find((g) => g.id === entry.groupId);
@@ -483,18 +467,13 @@ export function DashboardHome(
   const s = useStyles();
 
   const { data, actions, preview, ready } = props;
-  const reduced = useReducedMotion();
   return (
     <Page title="Your groups" tab="home" actions={actions} liveLogo>
       <View style={s.cover}>
         <CardLight hero />
-        <Animated.View
-          pointerEvents="none"
-          entering={reduced ? undefined : FadeInRight.delay(100).duration(520)}
-          style={s.art}
-        >
+        <View pointerEvents="none" style={s.art}>
           <GroupEmblem />
-        </Animated.View>
+        </View>
         <Text style={s.coverLabel}>Total Groups</Text>
         <Text style={s.coverAmount}>
           {ready ? data.groups.length : "\u2026"}
@@ -632,7 +611,6 @@ export function DashboardSettings({
   const { palette: T } = useTheme();
   const s = useStyles();
 
-  const { name, select } = useTheme();
   return (
     <Page title="Account" tab="settings" actions={actions}>
       <View style={s.panel}>
@@ -653,6 +631,8 @@ export function DashboardSettings({
           </View>
         </View>
       </View>
+      <ThemeStudio />
+      {!preview && <SplitAlertSettings />}
       <Section title="Account actions" />
       <View style={s.panel}>
         {[
@@ -674,36 +654,10 @@ export function DashboardSettings({
           </Touch>
         ))}
       </View>
-      <Section title="Appearance" />
-      <View accessibilityRole="radiogroup" style={s.themeRow}>
-        {(Object.keys(themes) as ThemeName[]).map((option) => (
-          <Pressable
-            key={option}
-            accessibilityRole="radio"
-            accessibilityLabel={option}
-            aria-checked={name === option}
-            accessibilityState={{ checked: name === option }}
-            onPress={() => select(option)}
-            style={[
-              s.themeChoice,
-              { borderColor: name === option ? T.accent : T.line },
-            ]}
-          >
-            <View
-              style={[s.swatch, { backgroundColor: themes[option].accent }]}
-            >
-              {name === option && (
-                <Check size={15} color={themes[option].onAccent} />
-              )}
-            </View>
-            <Text style={s.rowTitle}>{option}</Text>
-          </Pressable>
-        ))}
-      </View>
     </Page>
   );
 }
-const useStyles = themedStyles((T) =>
+const useStyles = themedStyles((T, compact) =>
   StyleSheet.create({
     avatar: {
       height: 47,
@@ -713,7 +667,12 @@ const useStyles = themedStyles((T) =>
       justifyContent: "center",
       backgroundColor: T.ridge,
     },
-    intro: { color: T.muted, fontSize: 15, lineHeight: 22, marginBottom: 24 },
+    intro: {
+      color: T.muted,
+      fontSize: 15,
+      lineHeight: 22,
+      marginBottom: compact ? 14 : 24,
+    },
     headerButton: {
       minWidth: 42,
       minHeight: 44,
@@ -726,24 +685,6 @@ const useStyles = themedStyles((T) =>
       paddingHorizontal: 9,
       paddingVertical: 4,
       overflow: "hidden",
-    },
-    themeRow: { flexDirection: "row", gap: 8 },
-    themeChoice: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 7,
-      padding: 12,
-      borderWidth: 1,
-      borderRadius: 14,
-      backgroundColor: T.surface,
-    },
-    swatch: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
     },
     journalDetail: {
       paddingHorizontal: 16,
@@ -764,14 +705,14 @@ const useStyles = themedStyles((T) =>
       maxWidth: 720,
       alignSelf: "center",
       paddingHorizontal: 20,
-      paddingTop: 24,
+      paddingTop: compact ? 15 : 24,
       paddingBottom: 34,
     },
     brand: {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      marginBottom: 24,
+      marginBottom: compact ? 14 : 24,
     },
     mark: {
       width: 25,
@@ -832,7 +773,7 @@ const useStyles = themedStyles((T) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      marginTop: 24,
+      marginTop: compact ? 16 : 24,
       marginBottom: 10,
     },
     sectionTitle: {
@@ -875,7 +816,7 @@ const useStyles = themedStyles((T) =>
       maxWidth: "85%",
       fontVariant: ["tabular-nums"],
     },
-    coverMeaning: { color: "#E4D9F2", fontSize: 13 },
+    coverMeaning: { color: T.muted, fontSize: 13 },
     summary: {
       backgroundColor: T.surface,
       borderWidth: 1,
@@ -898,9 +839,9 @@ const useStyles = themedStyles((T) =>
     actions: { flexDirection: "row", gap: 9, marginTop: 12 },
     action: {
       flex: 1,
-      minHeight: 49,
+      minHeight: compact ? 44 : 49,
       overflow: "hidden",
-      borderRadius: 12,
+      borderRadius: 24,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
@@ -940,13 +881,15 @@ const useStyles = themedStyles((T) =>
       backgroundColor: T.surface,
       overflow: "hidden",
     },
+    groupList: { gap: compact ? 6 : 10 },
+    journalList: { gap: compact ? 3 : 6 },
     row: {
-      minHeight: 74,
+      minHeight: compact ? 58 : 74,
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
       paddingHorizontal: 14,
-      paddingVertical: 13,
+      paddingVertical: compact ? 7 : 13,
     },
     divider: { borderTopWidth: 1, borderColor: T.line },
     tile: {

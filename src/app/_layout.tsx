@@ -1,4 +1,4 @@
-import { useTheme , ThemeProvider } from "../appearance";
+import { useTheme, ThemeProvider } from "../appearance";
 import { Stack } from "expo-router";
 
 import { AppProvider } from "../../App";
@@ -21,7 +21,7 @@ function Navigation() {
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: "fade_from_bottom",
+            animation: "none",
             contentStyle: { backgroundColor: palette.canvas },
           }}
         />

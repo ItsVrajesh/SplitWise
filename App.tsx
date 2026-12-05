@@ -1,3 +1,7 @@
+import { SplitAlertBanner } from "./src/SplitAlerts";
+import { disablePhoneAlerts, configureForegroundPush } from "./src/splitPush";
+import { GroupInviteReader } from "./src/GroupInviteReader";
+import { GroupInviteQr } from "./src/GroupInviteQr";
 import { useTheme, themedStyles } from "./src/appearance";
 import { OrbitBackdrop, OrbitMark, GroupEmblem } from "./src/OrbitArt";
 import { AuthScreen } from "./src/AuthScreen";
@@ -25,12 +29,10 @@ import {
   View,
 } from "react-native";
 import Animated, {
-  FadeInDown,
   ReduceMotion,
   withTiming,
   useAnimatedStyle,
   useSharedValue,
-  useReducedMotion,
   withSpring,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -222,22 +224,6 @@ function Tap({
     >
       {children}
     </AnimatedPressable>
-  );
-}
-function Reveal({
-  children,
-  delay = 0,
-}: {
-  children: React.ReactNode;
-  delay?: number;
-}) {
-  const reduced = useReducedMotion();
-  return (
-    <Animated.View
-      entering={reduced ? undefined : FadeInDown.delay(delay).duration(260)}
-    >
-      {children}
-    </Animated.View>
   );
 }
 function Button({
@@ -450,6 +436,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const userId = session?.user.id;
   useEffect(() => {
+    if (userId && configured) void configureForegroundPush().catch(() => {});
+  }, [userId]);
+  useEffect(() => {
     if (!userId) return;
     const firstFrame = requestAnimationFrame(() => void refresh());
     if (!configured) return () => cancelAnimationFrame(firstFrame);
@@ -503,6 +492,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+      {configured && userId && hasSnapshot && (
+        <SplitAlertBanner
+          key={userId}
+          data={data}
+          userId={userId}
+          open={(id) => go("group", id)}
+        />
+      )}
       <NoticeHost />
     </AppContext.Provider>
   );
@@ -528,7 +525,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   const { loading } = useApp();
   return (
     <SafeAreaView style={s.root}>
-      <StatusBar style="light" />
+      <StatusBar style={palette.light ? "dark" : "light"} />
       <OrbitBackdrop />
       <View style={{ flex: 1 }}>{children}</View>
       {loading && (
@@ -558,13 +555,19 @@ function dashboardActions(
     },
   };
 }
-function accountAction() {
-  return configured
-    ? supabase!.auth.signOut()
-    : Alert.alert(
-        "Local preview",
-        "Saved only on this phone. Add Supabase settings for accounts and friend sync.",
-      );
+async function accountAction() {
+  if (!configured)
+    return Alert.alert("Local preview", "Expenses are saved on this device.");
+  try {
+    await disablePhoneAlerts();
+    const { error } = await supabase!.auth.signOut();
+    if (error) throw error;
+  } catch (e) {
+    Alert.alert(
+      "Could not sign out",
+      e instanceof Error ? e.message : "Try again.",
+    );
+  }
 }
 export function HomeRoute() {
   const { data, session, authReady, hasSnapshot, go } = useApp();
@@ -816,6 +819,7 @@ function InvitePostcard({ group, close }: { group: Group; close: () => void }) {
               </View>
               {opened ? (
                 <MotionReveal style={s.inviteActions}>
+                  <GroupInviteQr code={group.inviteCode} />
                   <Text selectable style={s.inviteCode}>
                     {group.inviteCode}
                   </Text>
@@ -941,25 +945,23 @@ function GroupDetail({
         }
         back={() => go("home")}
       />
-      <Reveal>
-        <View style={s.groupBalance}>
-          <View pointerEvents="none" style={s.balanceArt}>
-            <GroupEmblem />
-          </View>
-          <Text style={s.coverLabel}>
-            {(net[userId] || 0) > 0
-              ? "YOU ARE OWED"
-              : (net[userId] || 0) < 0
-                ? "YOU OWE"
-                : transfers.length
-                  ? "YOUR BALANCE IS SETTLED"
-                  : "ALL SETTLED"}
-          </Text>
-          <Text style={s.coverFigure}>
-            {formatMoney(Math.abs(net[userId] || 0), group.currency)}
-          </Text>
+      <View style={s.groupBalance}>
+        <View pointerEvents="none" style={s.balanceArt}>
+          <GroupEmblem />
         </View>
-      </Reveal>
+        <Text style={s.coverLabel}>
+          {(net[userId] || 0) > 0
+            ? "YOU ARE OWED"
+            : (net[userId] || 0) < 0
+              ? "YOU OWE"
+              : transfers.length
+                ? "YOUR BALANCE IS SETTLED"
+                : "ALL SETTLED"}
+        </Text>
+        <Text style={s.coverFigure}>
+          {formatMoney(Math.abs(net[userId] || 0), group.currency)}
+        </Text>
+      </View>
       <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
         <View style={{ flex: 1 }}>
           <Button
@@ -1216,20 +1218,13 @@ function JoinGroup({
   go: (s: Screen, id?: string) => void;
   action: (run: () => Promise<any>, after?: (result: any) => void) => void;
 }) {
-  const { palette } = useTheme();
   const s = useStyles();
 
   const [code, setCode] = useState("");
   return (
     <ScrollView contentContainerStyle={s.page}>
       <Header title="Join a group" eyebrow="GROUPS" back={() => go("home")} />
-      <View style={s.empty}>
-        <Icon name="ticket-outline" size={50} color={palette.accent} />
-        <Text style={s.emptyTitle}>Enter an invite code</Text>
-        <Text style={s.emptyBody}>
-          Ask a friend to share their invite code, then add it here.
-        </Text>
-      </View>
+      <GroupInviteReader onCode={setCode} />
       <Field
         label="INVITE CODE"
         value={code}
@@ -1745,7 +1740,7 @@ function Settle({
     </KeyboardAvoidingView>
   );
 }
-const useStyles = themedStyles((palette) =>
+const useStyles = themedStyles((palette, compact) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: palette.canvas },
     settleSummary: {
@@ -1758,7 +1753,7 @@ const useStyles = themedStyles((palette) =>
       backgroundColor: palette.heroStart,
     },
     settleDue: {
-      color: "white",
+      color: palette.ink,
       fontSize: 26,
       fontWeight: "700",
       marginTop: 5,
@@ -1860,7 +1855,7 @@ const useStyles = themedStyles((palette) =>
       fontWeight: "700",
     },
     coverFigure: {
-      color: "white",
+      color: palette.ink,
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
       fontSize: 41,
@@ -2013,12 +2008,12 @@ const useStyles = themedStyles((palette) =>
       fontSize: 16,
     },
     optionRow: {
-      minHeight: 52,
+      minHeight: compact ? 44 : 52,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
       gap: 12,
-      paddingVertical: 12,
+      paddingVertical: compact ? 8 : 12,
       borderBottomWidth: 1,
       borderColor: palette.line,
     },
@@ -2032,7 +2027,7 @@ const useStyles = themedStyles((palette) =>
       flexDirection: "row",
       flexWrap: "wrap",
       gap: 8,
-      paddingVertical: 12,
+      paddingVertical: compact ? 8 : 12,
     },
     splitPanel: {
       backgroundColor: palette.surface,

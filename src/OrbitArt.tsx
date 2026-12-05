@@ -71,7 +71,7 @@ export function LiveOrbitMark() {
   });
   if (reduced) return <OrbitMark />;
   return (
-    <Svg width={36} height={36} viewBox="0 0 40 40" accessible={false}>
+    <Svg width={36} height={36} viewBox="0 0 40 40">
       <G transform="rotate(-34 20 20)">
         <MovingEllipse
           animatedProps={outer}
@@ -130,12 +130,14 @@ export function OrbitMark() {
   );
 }
 export function OrbitBackdrop() {
-  const { palette: p } = useTheme();
+  const { palette: p, name } = useTheme();
+  const opacity =
+    name === "Obsidian" || name === "Graphite" ? 0.14 : p.light ? 0.22 : 0.58;
   return (
     <View
       pointerEvents="none"
       accessible={false}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { opacity }]}
     >
       <Svg
         width="100%"
@@ -146,7 +148,7 @@ export function OrbitBackdrop() {
         <Defs>
           <LinearGradient id="wave" x1="0" y1="0" x2="10%" y2="100%">
             <Stop offset="0" stopColor={p.horizon} stopOpacity=".55" />
-            <Stop offset=".47" stopColor={p.heroMiddle} stopOpacity=".62" />
+            <Stop offset="47%" stopColor={p.heroMiddle} stopOpacity=".62" />
             <Stop offset="1" stopColor={p.canvas} stopOpacity="0" />
           </LinearGradient>
         </Defs>

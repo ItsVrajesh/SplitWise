@@ -212,7 +212,7 @@ export function AuthScreen() {
 
   return (
     <SafeAreaView style={s.page}>
-      <StatusBar style="light" />
+      <StatusBar style={t.light ? "dark" : "light"} />
       <OrbitBackdrop />
       <KeyboardAvoidingView
         style={{ flex: 1 }}

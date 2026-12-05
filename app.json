@@ -6,8 +6,8 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#071218",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#101111",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.vrajesh.orbitsplit"
@@ -21,7 +21,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.vrajesh.orbitsplit",
-      "versionCode": 5
+      "versionCode": 9
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -29,7 +29,38 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan Orbit Split group invites.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose an image of a group invite QR.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "microphonePermission": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "sounds": ["./assets/orbit_ripple.wav"],
+          "defaultChannel": "split-updates-v1"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
